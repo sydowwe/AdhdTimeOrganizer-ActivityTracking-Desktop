@@ -62,6 +62,9 @@ TaskScheduler.UnobservedTaskException += (_, e) =>
 Application.EnableVisualStyles();
 Application.SetCompatibleTextRenderingDefault(false);
 Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+// The forms and the tray menu follow Windows' light / dark choice (prompt 22.6; no longer experimental in .NET 10). Read once:
+// a change while running shows from the next start. Before the first window, or it throws.
+Application.SetColorMode(SystemColorMode.System);
 
 Log.Information("Application starting");
 

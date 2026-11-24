@@ -242,7 +242,7 @@ public sealed class LoginForm : Form
     /// <summary>Under the form, and said by a screen reader: the focus is elsewhere when it changes.</summary>
     private void ShowStatus(string text, bool isError = false)
     {
-        _statusLabel.ForeColor = isError ? Color.Red : Color.Gray;
+        _statusLabel.ForeColor = isError ? FormAccessibility.ErrorColor : SystemColors.GrayText;
         FormAccessibility.Announce(_statusLabel, text);
     }
 }

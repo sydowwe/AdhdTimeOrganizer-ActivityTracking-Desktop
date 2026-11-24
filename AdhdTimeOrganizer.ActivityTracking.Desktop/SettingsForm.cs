@@ -69,7 +69,7 @@ public sealed class SettingsForm : Form
         Padding = new Padding(12, 12, 12, 0);
 
         // The switches people change first; the developer settings last.
-        _tabs = new TabControl { Dock = DockStyle.Fill };
+        _tabs = new ThemedTabControl { Dock = DockStyle.Fill };
         var general = AddPage("General");
         var nudges = AddPage("Nudges");
         var chimePage = AddPage("Time chime");
@@ -85,7 +85,7 @@ public sealed class SettingsForm : Form
             "When a planned block starts and you are at the computer: one notice to start its timer. Needs no drift nudges.");
 
         // In the order of RampBlocks, so the selected index is the setting.
-        _startRampBlocksBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 };
+        _startRampBlocksBox = FormAccessibility.FollowColorMode(new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 });
         _startRampBlocksBox.Items.AddRange(["Every block", "All but Optional", "Critical only"]);
         _startRampBlocksBox.SelectedIndex = (int)config.StartRampBlocks;
         AddRow(general, "Start ramp &asks about:", _startRampBlocksBox, "By the importance a block has in your planner.");
@@ -94,7 +94,7 @@ public sealed class SettingsForm : Form
         AddRow(general, "Block-end &warning:", _blockEndBox,
             "Five minutes before a block you are working on ends: a silent notice with what comes next. Blocks under 20 minutes get none.");
 
-        _blockEndBlocksBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 };
+        _blockEndBlocksBox = FormAccessibility.FollowColorMode(new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 });
         _blockEndBlocksBox.Items.AddRange(["Every block", "All but Optional", "Critical only"]);
         _blockEndBlocksBox.SelectedIndex = (int)config.BlockEndBlocks;
         AddRow(general, "Block-end warning &covers:", _blockEndBlocksBox, "Its own choice: the start ramp's doesn't change it.");
@@ -158,7 +158,7 @@ public sealed class SettingsForm : Form
         AddRow(chimePage, "Time &chime:", _chimeEnabledBox,
             "A silent \"15 min on YouTube\" now and then, while you stay on something you chose. Quiet inside a planned block while drift nudges are on.");
 
-        _chimeIntervalBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100 };
+        _chimeIntervalBox = FormAccessibility.FollowColorMode(new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100 });
         _chimeIntervalBox.Items.AddRange(ChimeSettings.IntervalChoices.Select(m => (object)$"{m} min").ToArray());
         _chimeIntervalBox.SelectedIndex = Array.IndexOf(ChimeSettings.IntervalChoices, (int)chime.Interval.TotalMinutes);
         AddRow(chimePage, "Chime &every:", _chimeIntervalBox, "Of continuous time. More than 3 minutes on something else starts it over.");
@@ -208,7 +208,7 @@ public sealed class SettingsForm : Form
         AddRow(advanced, "&Poll interval (ms):", _pollIntervalBox,
             "Idleness, background windows, sound. The window in front is followed as it changes.");
 
-        _errorLabel = new Label { AutoSize = true, ForeColor = Color.Red, MaximumSize = new Size(560, 0) };
+        _errorLabel = new Label { AutoSize = true, ForeColor = FormAccessibility.ErrorColor, MaximumSize = new Size(560, 0) };
 
         var okButton = new Button { Text = "&Save", AutoSize = true };
         okButton.Click += OnSave;
@@ -251,7 +251,7 @@ public sealed class SettingsForm : Form
     /// <summary>"(none)" and the answer already chosen, until the server's list arrives.</summary>
     private static ComboBox AwayAnswerBox(AwayChoice? chosen)
     {
-        var box = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
+        var box = FormAccessibility.FollowColorMode(new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 });
         box.Items.Add(ActivityItem.None);
         if (chosen is { ActivityId: > 0 }) box.Items.Add(new ActivityItem(chosen.ActivityId, chosen.Name));
         box.SelectedIndex = box.Items.Count - 1;
@@ -323,7 +323,8 @@ public sealed class SettingsForm : Form
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
-        var page = new TabPage(title) { AutoScroll = true, Padding = new Padding(9), UseVisualStyleBackColor = true };
+        var page = new TabPage(title) { AutoScroll = true, Padding = new Padding(9) };
+        FormAccessibility.FollowColorMode(page);
         page.Controls.Add(layout);
         _tabs.TabPages.Add(page);
         return layout;

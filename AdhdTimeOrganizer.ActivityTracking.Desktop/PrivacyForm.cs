@@ -57,7 +57,7 @@ public sealed class PrivacyForm : Form
                 Text = "Your settings file was damaged and your rules could not all be recovered, so every window title is " +
                        "being hidden. Check the rules below and press Save to go back to hiding only what they say.",
                 AutoSize = true,
-                ForeColor = Color.DarkRed,
+                ForeColor = FormAccessibility.ErrorColor,
                 MaximumSize = new Size(760, 0),
                 Margin = new Padding(3, 3, 3, 9)
             });
@@ -73,12 +73,12 @@ public sealed class PrivacyForm : Form
 
         var handlingRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         handlingRow.Controls.Add(new Label { Text = "Private and hidden-title &windows:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
-        _handlingBox = new ComboBox
+        _handlingBox = FormAccessibility.FollowColorMode(new ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
             Width = 330,
             AccessibleName = "Private and hidden-title windows"
-        };
+        });
         _handlingBox.Items.AddRange(["Record as \"<app> - PRIVATE\" (the time still counts)", "Don't record them"]);
         _handlingBox.SelectedIndex = config.PrivateWindowHandling == PrivateWindowHandling.Drop ? 1 : 0;
         handlingRow.Controls.Add(_handlingBox);
@@ -145,7 +145,7 @@ public sealed class PrivacyForm : Form
         layout.Controls.Add(Hint("Select a row and press Delete to remove it. A localized Firefox names its private " +
                                  "windows in its own language: add a Hide title rule with Contains on that text."));
 
-        _errorLabel = new Label { AutoSize = true, ForeColor = Color.Red, MaximumSize = new Size(760, 0) };
+        _errorLabel = new Label { AutoSize = true, ForeColor = FormAccessibility.ErrorColor, MaximumSize = new Size(760, 0) };
         layout.Controls.Add(_errorLabel);
 
         var okButton = new Button { Text = "&Save", AutoSize = true };
