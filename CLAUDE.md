@@ -122,6 +122,13 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
   window takes its product or process name (`ActivityRecorder`). The current server accepts nulls, but
   servers from before 2026-10-18 answer a null with a 500 and a blank title with a 400, and a user's
   tracker may meet either server.
+- **`backgroundSoundSeconds` is measured, not flagged** (servers from 2026-11-24, server desktop prompt 13): the part of an
+  entry's background seconds during which its process was playing sound (`ActivityRecorder` sums the spans whose background
+  observation played; `WindowLimits` keeps it within the background seconds; `OutboxStore` merges it by summing). A server rule
+  set to "count while playing sound" credits exactly these seconds to its activity in History — `isPlayingSound` can't stand
+  in, it is any moment of the minute. Whether background time counts at all is the server rule's setting, never decided here.
+  An older server ignores the field; an outbox file from before it reads as 0. Pinned as `heartbeatEntry` in
+  `DesktopTrackerWire.samples.json` (`WireSampleTests.TheHeartbeatEntry_IsWrittenAsTheSample`).
 - **Process names must stay identical to `Process.ProcessName`** (file name minus a trailing `.exe`).
   Users' mapping rules on the server match on them. Changing a process name or the title
   normalization changes which rules match and splits the distinct-entries grid. Do it deliberately and

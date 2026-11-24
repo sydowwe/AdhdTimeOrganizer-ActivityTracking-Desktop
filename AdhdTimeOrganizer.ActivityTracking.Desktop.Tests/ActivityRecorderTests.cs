@@ -131,6 +131,28 @@ public class ActivityRecorderTests
         Assert.Equal(0, entry.ActiveMonitor);
     }
 
+    /// <summary>
+    /// The background seconds during which the window played sound (server prompt 13): what a "count while playing" rule
+    /// credits. Playing in front is active time, not this; silent background time isn't either — the minute's sound flag
+    /// covers both, which is why it can't stand in.
+    /// </summary>
+    [Fact]
+    public void Flush_CountsOnlyTheBackgroundSecondsThatPlayedSound()
+    {
+        var recorder = new ActivityRecorder(TimeSpan.FromSeconds(10));
+        var sample = Sample("spotify", "Playlist");
+
+        recorder.Record(NineAm, TimeSpan.Zero, []);
+        recorder.Record(NineAm.AddSeconds(2), TwoSeconds, [new Observation(sample, 0, IsBackground: false, IsPlayingSound: true, false)]);
+        recorder.Record(NineAm.AddSeconds(6), TimeSpan.FromSeconds(4), [new Observation(sample, 1, IsBackground: true, IsPlayingSound: true, false)]);
+        recorder.Record(NineAm.AddSeconds(8), TwoSeconds, [new Observation(sample, 1, IsBackground: true, IsPlayingSound: false, false)]);
+
+        var entry = Assert.Single(Assert.Single(recorder.Flush()).Entries);
+        Assert.Equal(6, entry.BackgroundSeconds);
+        Assert.Equal(4, entry.BackgroundSoundSeconds);
+        Assert.True(entry.IsPlayingSound);
+    }
+
     // ── Switches and calls ───────────────────────────────────────────────────
 
     /// <summary>

@@ -149,6 +149,35 @@ public class WireSampleTests
         Assert.True(JsonNode.DeepEquals(Samples.Value["awayRequest"], written), written?.ToJsonString());
     }
 
+    /// <summary>
+    /// One heartbeat entry, written exactly as the sample (server prompt 13 added the sample, for <c>backgroundSoundSeconds</c>),
+    /// with the options <c>JsonContent.Create</c> sends it under. The server checks every field binds: a renamed one reads as
+    /// null there, and a "count while playing sound" rule then credits nothing, with every minute still a 200.
+    /// </summary>
+    [Fact]
+    public void TheHeartbeatEntry_IsWrittenAsTheSample()
+    {
+        var entry = new ActivityEntry
+        {
+            ProcessName = "spotify.exe",
+            WindowTitle = "Lecture 4",
+            ExecutablePath = @"C:\Program Files\Spotify\Spotify.exe",
+            ProductName = "Spotify",
+            ActiveSeconds = 10,
+            BackgroundSeconds = 45,
+            BackgroundSoundSeconds = 30,
+            ActiveMonitor = 1,
+            IsPlayingSound = true,
+            IsFullscreen = false,
+            SwitchCount = 2,
+            IsInCall = false
+        };
+
+        var written = JsonSerializer.SerializeToNode(entry, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        Assert.True(JsonNode.DeepEquals(Samples.Value["heartbeatEntry"], written), written?.ToJsonString());
+    }
+
     [Fact]
     public void TheActivitiesAndAwaySamples_ReadThroughTheTrackerModels()
     {

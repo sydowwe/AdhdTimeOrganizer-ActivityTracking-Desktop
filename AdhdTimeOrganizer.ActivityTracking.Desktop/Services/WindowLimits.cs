@@ -86,6 +86,8 @@ public static class WindowLimits
             ProductName = entry.ProductName is null ? "" : Truncate(entry.ProductName, MaxProductNameLength),
             ActiveSeconds = activeSeconds,
             BackgroundSeconds = backgroundSeconds,
+            // Never more than the background it is part of (the server clamps too, but the queued file should be right).
+            BackgroundSoundSeconds = Math.Clamp(entry.BackgroundSoundSeconds, 0, backgroundSeconds),
             ActiveMonitor = entry.ActiveMonitor,
             IsPlayingSound = entry.IsPlayingSound,
             IsFullscreen = entry.IsFullscreen,

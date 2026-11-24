@@ -47,6 +47,20 @@
       { "id": 22, "name": "Rest" }
     ]
   },
+  "heartbeatEntry": {
+    "processName": "spotify.exe",
+    "windowTitle": "Lecture 4",
+    "executablePath": "C:\\Program Files\\Spotify\\Spotify.exe",
+    "productName": "Spotify",
+    "activeSeconds": 10,
+    "backgroundSeconds": 45,
+    "backgroundSoundSeconds": 30,
+    "activeMonitor": 1,
+    "isPlayingSound": true,
+    "isFullscreen": false,
+    "switchCount": 2,
+    "isInCall": false
+  },
   "awayRequest": { "from": "2026-10-18T11:02:10Z", "to": "2026-10-18T11:49:40Z", "activityId": 21 },
   "awayRecorded": { "recordedSeconds": 2850 },
   "awayKnown": {

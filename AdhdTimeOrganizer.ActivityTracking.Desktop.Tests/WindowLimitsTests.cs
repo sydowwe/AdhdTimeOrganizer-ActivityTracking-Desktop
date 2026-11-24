@@ -134,9 +134,31 @@ public class WindowLimitsTests
         Assert.Null(entries["unknown"].SwitchCount);
     }
 
-    private static ActivityEntry Entry(
-        string process, int active, int background = 0, string title = "t", int? switchCount = 0, bool isInCall = false) => new()
+    /// <summary>
+    /// The sound seconds are part of the background seconds, so they never outlast them — also once the 60-second cap has
+    /// trimmed the background.
+    /// </summary>
+    [Fact]
+    public void Apply_KeepsTheSoundSecondsWithinTheBackgroundSeconds()
     {
+        var entries = WindowLimits.Apply(
+        [
+            Entry("music", active: 30, background: 45, sound: 45),
+            Entry("lecture", active: 0, background: 40, sound: 25),
+            Entry("odd", active: 0, background: 10, sound: -3)
+        ]).ToDictionary(e => e.ProcessName);
+
+        Assert.Equal(30, entries["music"].BackgroundSeconds);
+        Assert.Equal(30, entries["music"].BackgroundSoundSeconds);
+        Assert.Equal(25, entries["lecture"].BackgroundSoundSeconds);
+        Assert.Equal(0, entries["odd"].BackgroundSoundSeconds);
+    }
+
+    private static ActivityEntry Entry(
+        string process, int active, int background = 0, string title = "t", int? switchCount = 0, bool isInCall = false,
+        int sound = 0) => new()
+    {
+        BackgroundSoundSeconds = sound,
         ProcessName = process,
         WindowTitle = title,
         ExecutablePath = $@"C:\apps\{process}.exe",

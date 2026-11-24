@@ -192,6 +192,7 @@ public sealed class ActivityRecorder(TimeSpan maxCreditedGap, TimeSpan holdBack 
         private readonly Dictionary<int, double> _backgroundMsByMonitor = new();
         private double _activeMs;
         private double _backgroundMs;
+        private double _backgroundSoundMs;
         private int _switches;
         private bool _wasPlayingSound;
         private bool _wasFullscreen;
@@ -209,6 +210,9 @@ public sealed class ActivityRecorder(TimeSpan maxCreditedGap, TimeSpan holdBack 
 
             if (observation.IsBackground) _backgroundMs += milliseconds;
             else _activeMs += milliseconds;
+
+            // Measured per span, unlike the minute's sound flag: a "count while playing" rule credits these seconds only.
+            if (observation.IsBackground && observation.IsPlayingSound) _backgroundSoundMs += milliseconds;
         }
 
         public ActivityEntry ToEntry() => new()
@@ -223,6 +227,7 @@ public sealed class ActivityRecorder(TimeSpan maxCreditedGap, TimeSpan holdBack 
             ProductName = sample.ProductName,
             ActiveSeconds = ToSeconds(_activeMs),
             BackgroundSeconds = ToSeconds(_backgroundMs),
+            BackgroundSoundSeconds = ToSeconds(_backgroundSoundMs),
             ActiveMonitor = ResolveMonitor(),
             IsPlayingSound = _wasPlayingSound,
             IsFullscreen = _wasFullscreen,

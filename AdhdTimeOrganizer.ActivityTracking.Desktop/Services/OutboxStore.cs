@@ -225,6 +225,7 @@ public sealed class OutboxStore(string directory, TimeSpan retention)
                     ProductName = busiest.ProductName,
                     ActiveSeconds = group.Sum(e => e.ActiveSeconds),
                     BackgroundSeconds = group.Sum(e => e.BackgroundSeconds),
+                    BackgroundSoundSeconds = group.Sum(e => e.BackgroundSoundSeconds),
                     ActiveMonitor = busiest.ActiveMonitor,
                     IsPlayingSound = group.Any(e => e.IsPlayingSound),
                     IsFullscreen = group.Any(e => e.IsFullscreen),

@@ -73,6 +73,15 @@ public sealed class ActivityEntry
     /// <summary>The app held the microphone during the minute.</summary>
     [JsonPropertyName("isInCall")]
     public bool IsInCall { get; init; }
+
+    /// <summary>
+    /// The part of <see cref="BackgroundSeconds"/> during which the process was playing sound — what a server rule set to
+    /// "count while playing sound" credits (servers from 2026-11-24; an older server ignores the field). Not <c>required</c>:
+    /// an outbox file from before it reads as 0, which credits nothing. <see cref="IsPlayingSound"/> can't stand in for it:
+    /// it is any moment of the minute, across active and background time alike.
+    /// </summary>
+    [JsonPropertyName("backgroundSoundSeconds")]
+    public int BackgroundSoundSeconds { get; init; }
 }
 
 /// <summary>

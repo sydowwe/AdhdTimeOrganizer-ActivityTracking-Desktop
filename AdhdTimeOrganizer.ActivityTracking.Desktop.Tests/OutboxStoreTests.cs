@@ -85,6 +85,19 @@ public sealed class OutboxStoreTests : IDisposable
         Assert.Null(entries["legacy"].SwitchCount);
     }
 
+    /// <summary>The background seconds that played sound add up like the background seconds they are part of.</summary>
+    [Fact]
+    public void Save_MergesTheBackgroundSoundSecondsOfTheSameMinute()
+    {
+        _store.Save(Window(NineAm, Entry("spotify", 0, background: 20, sound: 15)));
+        _store.Save(Window(NineAm, Entry("spotify", 0, background: 30, sound: 10)));
+
+        var entry = _store.Pending(NineAm, max: 10).Single().Window.Entries.Single();
+
+        Assert.Equal(50, entry.BackgroundSeconds);
+        Assert.Equal(25, entry.BackgroundSoundSeconds);
+    }
+
     /// <summary>A window rewritten while in flight stays, so the merged-in part is sent too.</summary>
     [Fact]
     public void Remove_KeepsAWindowThatWasRewrittenWhileInFlight()
@@ -222,14 +235,16 @@ public sealed class OutboxStoreTests : IDisposable
     private static ActivityWindow Window(DateTime start, params ActivityEntry[] entries) =>
         new() { WindowStart = start, Entries = entries.ToList() };
 
-    private static ActivityEntry Entry(string process, int active, int? switchCount = 0, bool isInCall = false) => new()
+    private static ActivityEntry Entry(
+        string process, int active, int? switchCount = 0, bool isInCall = false, int background = 0, int sound = 0) => new()
     {
         ProcessName = process,
         WindowTitle = "t",
         ExecutablePath = null,
         ProductName = null,
         ActiveSeconds = active,
-        BackgroundSeconds = 0,
+        BackgroundSeconds = background,
+        BackgroundSoundSeconds = sound,
         ActiveMonitor = 0,
         IsPlayingSound = false,
         IsFullscreen = false,
