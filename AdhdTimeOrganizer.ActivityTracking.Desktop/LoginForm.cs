@@ -11,14 +11,14 @@ namespace AdhdTimeOrganizer.ActivityTracking.Desktop;
 /// </summary>
 public sealed class LoginForm : Form
 {
-    private const int CollapsedHeight = 210;
-    private const int ExpandedHeight = 400;
+    /// <summary>The column's width at 96 DPI and the default font; <see cref="AutoScaleMode.Font"/> scales it with both.</summary>
+    private const int ContentWidth = 290;
 
     private readonly ApiClient _apiClient;
     private readonly BrowserSignInFlow _browserSignIn;
     private readonly Button _browserButton;
     private readonly LinkLabel _passwordLink;
-    private readonly Panel _passwordPanel;
+    private readonly TableLayoutPanel _passwordPanel;
     private readonly TextBox _emailBox;
     private readonly TextBox _passwordBox;
     private readonly Label _codeLabel;
@@ -34,69 +34,105 @@ public sealed class LoginForm : Form
         _apiClient = apiClient;
         _browserSignIn = new BrowserSignInFlow(apiClient, config);
 
+        // Laid out by panels and sized by its content (review L11: raw pixel positions didn't grow with the font at 150 %).
+        // The few widths left are at 96 DPI and the default font, as a designer file writes them, and scaled to the real font
+        // once the layout resumes — and again when the form moves to a screen with another scaling.
+        SuspendLayout();
+        AutoScaleDimensions = new SizeF(7F, 15F);
+        AutoScaleMode = AutoScaleMode.Font;
         Text = "Activity Tracker - Login";
-        ClientSize = new Size(330, CollapsedHeight);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
+        MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        Padding = new Padding(17, 12, 17, 12);
 
-        var intro = new Label
+        var layout = Column();
+
+        layout.Controls.Add(new Label
         {
             Text = "Sign in with your account in the browser — Google sign-in and two-factor authentication work there.",
-            Location = new Point(20, 15),
             AutoSize = true,
-            MaximumSize = new Size(290, 0)
-        };
+            MaximumSize = new Size(ContentWidth, 0),
+            Margin = new Padding(3, 3, 3, 12)
+        });
 
-        _browserButton = new Button { Text = "Sign in with the browser", Location = new Point(20, 62), Width = 290, Height = 34 };
+        _browserButton = new Button
+        {
+            Text = "Sign in with the &browser",
+            AutoSize = true,
+            MinimumSize = new Size(ContentWidth, 34),
+            Margin = new Padding(3, 3, 3, 9)
+        };
         _browserButton.Click += OnBrowserClicked;
+        layout.Controls.Add(_browserButton);
 
-        _passwordLink = new LinkLabel { Text = "Use a password instead", Location = new Point(20, 108), AutoSize = true };
+        _passwordLink = new LinkLabel { Text = "&Use a password instead", AutoSize = true, Margin = new Padding(3, 3, 3, 9) };
         _passwordLink.LinkClicked += (_, _) => ShowPasswordSignIn();
+        layout.Controls.Add(_passwordLink);
 
-        _passwordPanel = new Panel { Location = new Point(0, 140), Size = new Size(330, 190), Visible = false };
+        // Each label just before its box in the tab order, so its mnemonic moves to the box; the box is named after it.
+        _passwordPanel = Column();
+        _passwordPanel.Visible = false;
+        _passwordPanel.Margin = Padding.Empty;
+        _emailBox = Field(_passwordPanel, "&Email:", out _);
+        _passwordBox = Field(_passwordPanel, "&Password:", out _);
+        _passwordBox.UseSystemPasswordChar = true;
+        _codeBox = Field(_passwordPanel, "Authenticator or recovery &code:", out _codeLabel);
+        _codeLabel.Visible = false;
+        _codeBox.Visible = false;
 
-        var emailLabel = new Label { Text = "Email:", Location = new Point(20, 0), AutoSize = true };
-        _emailBox = new TextBox { Location = new Point(20, 20), Width = 290 };
-
-        var passwordLabel = new Label { Text = "Password:", Location = new Point(20, 50), AutoSize = true };
-        _passwordBox = new TextBox { Location = new Point(20, 70), Width = 290, PasswordChar = '•' };
-
-        _codeLabel = new Label
+        _loginButton = new Button
         {
-            Text = "Authenticator or recovery code:",
-            Location = new Point(20, 100),
+            Text = "&Login",
             AutoSize = true,
-            Visible = false
+            MinimumSize = new Size(ContentWidth, 30),
+            Margin = new Padding(3, 9, 3, 3)
         };
-        _codeBox = new TextBox { Location = new Point(20, 120), Width = 290, Visible = false };
-
-        _loginButton = new Button { Text = "Login", Location = new Point(20, 155), Width = 290, Height = 30 };
         _loginButton.Click += OnLoginClicked;
+        _passwordPanel.Controls.Add(_loginButton);
+        layout.Controls.Add(_passwordPanel);
 
-        _passwordPanel.Controls.AddRange([emailLabel, _emailBox, passwordLabel, _passwordBox, _codeLabel, _codeBox, _loginButton]);
+        _statusLabel = new Label { Text = "", AutoSize = true, MaximumSize = new Size(ContentWidth, 0), Margin = new Padding(3, 9, 3, 3) };
+        layout.Controls.Add(_statusLabel);
 
-        _statusLabel = new Label
-        {
-            Text = "",
-            Location = new Point(20, 140),
-            AutoSize = true,
-            MaximumSize = new Size(290, 0),
-            ForeColor = Color.Red
-        };
-
-        Controls.AddRange([intro, _browserButton, _passwordLink, _passwordPanel, _statusLabel]);
+        Controls.Add(layout);
 
         AcceptButton = _browserButton;
         FormClosing += (_, _) => _browserWait?.Cancel();
+
+        ResumeLayout(false);
+        PerformLayout();
     }
 
+    private static TableLayoutPanel Column()
+    {
+        var column = new TableLayoutPanel
+        {
+            ColumnCount = 1,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink
+        };
+        column.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        return column;
+    }
+
+    private static TextBox Field(TableLayoutPanel column, string label, out Label labelControl)
+    {
+        labelControl = new Label { Text = label, AutoSize = true, Margin = new Padding(3, 6, 3, 0) };
+        var box = new TextBox { Width = ContentWidth, AccessibleName = FormAccessibility.NameOf(label) };
+        column.Controls.Add(labelControl);
+        column.Controls.Add(box);
+        return box;
+    }
+
+    /// <summary>The form grows by itself: it is sized by its content.</summary>
     private void ShowPasswordSignIn()
     {
         _passwordLink.Visible = false;
         _passwordPanel.Visible = true;
-        _statusLabel.Location = new Point(20, 340);
-        ClientSize = new Size(330, ExpandedHeight);
         AcceptButton = _loginButton;
         _emailBox.Focus();
     }
@@ -114,7 +150,7 @@ public sealed class LoginForm : Form
         _browserWait = wait;
         _browserButton.Text = "Cancel";
         _loginButton.Enabled = false;
-        ShowStatus("Finish signing in in the browser that just opened…", Color.Gray);
+        ShowStatus("Finish signing in in the browser that just opened…");
 
         LoginOutcome? outcome = null;
         try
@@ -140,7 +176,7 @@ public sealed class LoginForm : Form
         if (IsDisposed || !Visible)
             return;
 
-        _browserButton.Text = "Sign in with the browser";
+        _browserButton.Text = "Sign in with the &browser";
         _loginButton.Enabled = true;
 
         switch (outcome?.Status)
@@ -150,10 +186,10 @@ public sealed class LoginForm : Form
                 Close();
                 return;
             case null:
-                ShowStatus("", Color.Gray);
+                ShowStatus("");
                 break;
             default:
-                ShowStatus(outcome.Message ?? "Login failed.", Color.Red);
+                ShowStatus(outcome.Message ?? "Login failed.", isError: true);
                 break;
         }
 
@@ -165,7 +201,7 @@ public sealed class LoginForm : Form
     {
         _loginButton.Enabled = false;
         _browserButton.Enabled = false;
-        ShowStatus("Logging in...", Color.Gray);
+        ShowStatus("Logging in...");
 
         var outcome = _pendingAuthToken is null
             ? await _apiClient.LoginAsync(_emailBox.Text.Trim(), _passwordBox.Text)
@@ -190,12 +226,12 @@ public sealed class LoginForm : Form
                 _codeLabel.Visible = true;
                 _codeBox.Visible = true;
                 _codeBox.Focus();
-                _loginButton.Text = "Verify";
-                ShowStatus("Enter the code from your authenticator app.", Color.Gray);
+                _loginButton.Text = "&Verify";
+                ShowStatus("Enter the code from your authenticator app.");
                 break;
 
             default:
-                ShowStatus(outcome.Message ?? "Login failed.", Color.Red);
+                ShowStatus(outcome.Message ?? "Login failed.", isError: true);
                 break;
         }
 
@@ -203,9 +239,10 @@ public sealed class LoginForm : Form
         _browserButton.Enabled = true;
     }
 
-    private void ShowStatus(string text, Color color)
+    /// <summary>Under the form, and said by a screen reader: the focus is elsewhere when it changes.</summary>
+    private void ShowStatus(string text, bool isError = false)
     {
-        _statusLabel.Text = text;
-        _statusLabel.ForeColor = color;
+        _statusLabel.ForeColor = isError ? Color.Red : Color.Gray;
+        FormAccessibility.Announce(_statusLabel, text);
     }
 }
