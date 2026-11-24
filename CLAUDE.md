@@ -17,6 +17,7 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
 | `Services/SessionStartup.cs` | The tray's start-up order: start tracking, the config notice, restore the session, the sign-in form if none |
 | `TrayIcons.cs`, `Services/TrayIconState.cs` | The three tray icons — normal, paused (greyed, pause bars), attention (amber dot: signed out or a poll error) — drawn once from the embedded icon and disposed on exit; and the **pure** choice between them |
 | `LoginForm.cs`, `SettingsForm.cs`, `PrivacyForm.cs` | Sign-in (the browser by default; password + 2FA behind "Use a password instead"); settings editor; the user's ignore / hide-title rules and private-window handling |
+| `AppName.cs`, `FormAccessibility.cs`, `ThemedTabControl.cs`, `HotkeyBox.cs` | The one display name; what the forms share for a screen reader, the keyboard and dark mode; Settings' tab control, which paints itself in dark mode; Settings' hotkey box, which records a press — see "Forms" |
 | `Services/BrowserSignIn.cs` | **Pure** browser sign-in: PKCE (S256), state, the `/connect/tracker` URL, and whether a request reaching the listener is our redirect |
 | `Services/LoopbackRedirectListener.cs`, `Services/BrowserSignInFlow.cs` | The loopback listener (`TcpListener` on `127.0.0.1`, free port, one redirect, the handler testable on a stream) and the run: listen → open the browser → wait → exchange |
 | `Helpers/AutoStartHelper.cs` | "Start with Windows": the tracker's own `Run` entry (`AdhdTimeOrganizer.ActivityTracking.Desktop` — never `AdhdTimeOrganizer`, which the separate desktop app uses), Windows' `StartupApproved` verdict, repair of a moved exe, the installed build taking the entry over and the uninstaller removing it; an entry whose exe is gone reads as off; the registry sits behind `IAutoStartStore` so tests never touch it |
@@ -618,6 +619,31 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
   `DriftPolicy.FreshFor` old at most — a started block before a merely planned one — and is absent otherwise.
 - **The drift toast's fifth button** (the most a toast takes) opens the box and settles the block like Back to it
   (`NudgeResponse.Capture`).
+- **Settings' hotkey box records a press** (`HotkeyBox`, `HotkeyChord.FromKeys`): a key with Ctrl, Alt or Win is written as
+  the chord, anything else is typed. A chord already registered never reaches it, so the current hotkey can't be "pressed"
+  there while this build holds it.
+
+### Forms
+- **One display name, `AppName`.** `Full` ("AdhdTimeOrganizer Activity Tracker") where Windows lists apps side by side:
+  the exe's `AssemblyTitle` / `Product` (Task Manager, Startup apps), the toast registration (`NudgeNotifier`), the
+  installer (`--packTitle`). `Short` ("Activity Tracker") where the context already says which app: the tray, window
+  titles, toast and balloon titles. Only names people see — never rename the exe, assembly, package id, `Run` entry, mutex
+  or data folders for it (see "What the installer must not break").
+- **Laid out by panels, never by pixel positions** (`TableLayoutPanel` / `FlowLayoutPanel`, auto-sized): under
+  `PerMonitorV2` the font scales and a hand-placed control does not. The few fixed widths left scale with the font.
+- **Every field has a name a screen reader can say.** Settings rows go through `AddRow`, which names the field after its
+  label (a checkbox reading "On" is read as "Drift nudges") and makes the hint its `AccessibleDescription`; a label sits
+  just before its field so its mnemonic moves there. Mnemonics are unique per tab and never `S` (Save).
+  `FormAccessibilityTests` / `LoginFormTests` fail on a nameless field or a repeated mnemonic. An error line that changes
+  under the user is said with `FormAccessibility.Announce` — a screen reader never reads a label that merely changed.
+- **Colours come from the system.** No `Color.Red` / `Color.Gray`: hints are `SystemColors.GrayText`, errors
+  `FormAccessibility.ErrorColor`.
+- **Dark mode follows Windows**, read once at start (`Application.SetColorMode(SystemColorMode.System)` in `Program.cs`);
+  a change shows from the next start. Windows still draws some controls light (seen on .NET 10.0.103): a tab control
+  (use `ThemedTabControl`, which paints itself in dark mode), a `DropDownList` combo and a tab page's visual-style body
+  (`FormAccessibility.FollowColorMode`). High contrast is always left to Windows.
+- **Forms can't be unit-tested for looks**: the owner checks each changed form at 100 % and 150 % and in dark mode before
+  it is committed.
 
 ### Privacy before upload
 - Two layers. **At recording** (`PrivacyFilter`, poll loop): the user's `LocalRules` (stored under the old
