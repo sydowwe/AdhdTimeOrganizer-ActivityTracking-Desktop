@@ -34,7 +34,7 @@ public sealed class PrivacyForm : Form
     {
         _config = config;
 
-        Text = "Activity Tracker - Privacy";
+        Text = $"{AppName.Short} - Privacy";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;

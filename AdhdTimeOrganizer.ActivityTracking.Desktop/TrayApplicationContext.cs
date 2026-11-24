@@ -178,7 +178,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         _trayIcon = new NotifyIcon
         {
             Icon = _icons.For(_iconState),
-            Text = "Desktop Activity Tracker",
+            Text = AppName.Short,
             Visible = true,
             ContextMenuStrip = contextMenu
         };

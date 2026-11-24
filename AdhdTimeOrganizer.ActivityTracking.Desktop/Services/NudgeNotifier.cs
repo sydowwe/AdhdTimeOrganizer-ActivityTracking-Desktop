@@ -27,7 +27,8 @@ internal interface INudgeNotifier : IDisposable
 /// </remarks>
 internal sealed class NudgeNotifier : INudgeNotifier
 {
-    private const string DisplayName = "Activity Tracker";
+    /// <summary>Notification settings and Action Center list apps side by side: the full name.</summary>
+    private const string DisplayName = AppName.Full;
 
     private readonly ILogger _log = Log.ForContext<NudgeNotifier>();
     private readonly Action<NudgeActivation> _onActivated;

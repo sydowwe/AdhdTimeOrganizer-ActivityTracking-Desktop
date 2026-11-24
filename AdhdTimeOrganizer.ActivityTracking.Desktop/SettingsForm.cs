@@ -59,7 +59,7 @@ public sealed class SettingsForm : Form
         _chimeCandidates = chimeCandidates ?? [];
         _loadActivities = loadActivities;
 
-        Text = "Activity Tracker - Settings";
+        Text = $"{AppName.Short} - Settings";
         // Sizable and scrolling, never auto-sized: the rows outgrew a laptop screen, and an auto-sized dialog put Save
         // below its bottom edge. Each tab scrolls; the error line and the buttons stay in a footer (FitToScreen).
         FormBorderStyle = FormBorderStyle.Sizable;

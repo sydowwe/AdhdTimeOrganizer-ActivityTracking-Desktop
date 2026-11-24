@@ -40,7 +40,7 @@ public sealed class LoginForm : Form
         SuspendLayout();
         AutoScaleDimensions = new SizeF(7F, 15F);
         AutoScaleMode = AutoScaleMode.Font;
-        Text = "Activity Tracker - Login";
+        Text = $"{AppName.Short} - Login";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;

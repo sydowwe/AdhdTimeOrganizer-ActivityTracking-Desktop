@@ -12,6 +12,12 @@
         <ApplicationIcon>timeorganizer-icon.ico</ApplicationIcon>
         <AssemblyName>AdhdTimeOrganizer</AssemblyName>
         <!--
+            What Task Manager and Startup apps show (the exe's FileDescription and ProductName): AppName.Full, so the tracker
+            isn't taken for the separate desktop app. Display only; never rename the AssemblyName (see AppName.cs).
+        -->
+        <AssemblyTitle>AdhdTimeOrganizer Activity Tracker</AssemblyTitle>
+        <Product>AdhdTimeOrganizer Activity Tracker</Product>
+        <!--
             The one version: the tray shows it, every request names it (X-Client-Version), and scripts/release.ps1 packs
             the installer under it. Raise it for every release — Velopack only offers a higher one. See "Releasing" in CLAUDE.md.
         -->
