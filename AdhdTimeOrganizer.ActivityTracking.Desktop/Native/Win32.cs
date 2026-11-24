@@ -22,6 +22,19 @@ internal static partial class Win32
     [LibraryImport("kernel32.dll")]
     internal static partial uint GetTickCount();
 
+    /// <summary>The key's state as of the message being handled; negative (the high bit set) means down.</summary>
+    [LibraryImport("user32.dll")]
+    internal static partial short GetKeyState(int nVirtKey);
+
+    private const int VK_LWIN = 0x5B;
+    private const int VK_RWIN = 0x5C;
+
+    /// <summary>
+    /// Whether a Windows key is down. WinForms' <c>Control.ModifierKeys</c> knows Ctrl, Alt and Shift only, and the hotkey
+    /// box records Win chords.
+    /// </summary>
+    internal static bool IsWinKeyDown() => GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0;
+
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static unsafe partial bool EnumWindows(delegate* unmanaged<nint, nint, int> lpEnumFunc, nint lParam);

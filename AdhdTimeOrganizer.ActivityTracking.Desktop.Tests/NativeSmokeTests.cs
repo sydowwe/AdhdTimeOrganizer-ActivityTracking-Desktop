@@ -45,6 +45,13 @@ public class NativeSmokeTests
         Assert.NotNull(audio);
     }
 
+    /// <summary>Nobody holds a Windows key while the tests run; a wrong signature reads garbage as "down".</summary>
+    [Fact]
+    public void WinKey_ReadsAsUp()
+    {
+        Assert.False(Win32.IsWinKeyDown());
+    }
+
     [Fact]
     public void ShellNotificationState_IsReadable()
     {

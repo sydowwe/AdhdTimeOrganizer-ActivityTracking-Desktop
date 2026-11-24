@@ -120,9 +120,9 @@ public sealed class SettingsForm : Form
         AddRow(general, "Still-&paused reminder:", _pauseRemindersBox,
             "While tracking is paused \"until I resume\": a notice after 3 hours, then at most every 6, only while you are at the computer. A timed pause gets none.");
 
-        _captureHotkeyBox = new TextBox { Text = config.CaptureHotkey, Width = 160 };
+        _captureHotkeyBox = new HotkeyBox { Text = config.CaptureHotkey, Width = 160 };
         AddRow(general, "Capture &hotkey:", _captureHotkeyBox,
-            $"Opens a one-line box that parks a thought on your capture list. Like {HotkeyChord.Default} or Ctrl+Shift+F9; empty turns it off. The tray menu's \"Capture a thought…\" works either way.");
+            $"Opens a one-line box that parks a thought on your capture list. Press the keys here, or type them like {HotkeyChord.Default} or Ctrl+Shift+F9; empty turns it off. The tray menu's \"Capture a thought…\" works either way.");
 
         // Nudges: hyperfocus, drift, and when every nudge holds back.
         _nudgesEnabledBox = new CheckBox { Text = "On", Checked = config.HyperfocusNudgesEnabled, AutoSize = true };

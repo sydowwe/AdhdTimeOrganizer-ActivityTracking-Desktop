@@ -43,6 +43,32 @@ public class CaptureFocusTests
     [InlineData("Hyper+N")]
     public void NotAChord_IsNull(string? text) => Assert.Null(HotkeyChord.TryParse(text));
 
+    /// <summary>The Settings box records a press (prompt 22.4); what it writes parses back to the same chord.</summary>
+    [Theory]
+    [InlineData(HotkeyModifiers.Win | HotkeyModifiers.Alt, 'N', "Win+Alt+N")]
+    [InlineData(HotkeyModifiers.Ctrl | HotkeyModifiers.Shift, 0x20, "Ctrl+Shift+Space")]
+    [InlineData(HotkeyModifiers.Alt, 0x78, "Alt+F9")]
+    [InlineData(HotkeyModifiers.Ctrl, '7', "Ctrl+7")]
+    public void APressedChord_IsRecorded_AsItIsWritten(HotkeyModifiers modifiers, uint key, string text)
+    {
+        var chord = HotkeyChord.FromKeys(modifiers, key);
+
+        Assert.Equal(text, chord?.ToString());
+        Assert.Equal(chord, HotkeyChord.TryParse(text));
+    }
+
+    /// <summary>Typing (Shift is typing too), a modifier on its own, and keys a chord can't end in are left to the box.</summary>
+    [Theory]
+    [InlineData(HotkeyModifiers.None, 'N')]
+    [InlineData(HotkeyModifiers.Shift, 'N')]
+    [InlineData(HotkeyModifiers.Ctrl, 0x11)] // Ctrl itself, before the key
+    [InlineData(HotkeyModifiers.Win | HotkeyModifiers.Alt, 0x5B)] // the Win key
+    [InlineData(HotkeyModifiers.Ctrl, 0x09)] // Tab
+    [InlineData(HotkeyModifiers.Alt, 0x0D)] // Enter
+    [InlineData(HotkeyModifiers.Ctrl, 0x60)] // numpad 0
+    public void APressThatIsNoChord_IsNotRecorded(HotkeyModifiers modifiers, uint key) =>
+        Assert.Null(HotkeyChord.FromKeys(modifiers, key));
+
     [Fact]
     public void TheDefault_IsAChord_AndTheConfigsDefault()
     {

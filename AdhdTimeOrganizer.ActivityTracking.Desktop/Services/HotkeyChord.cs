@@ -60,6 +60,17 @@ public sealed record HotkeyChord(HotkeyModifiers Modifiers, uint VirtualKey)
         return KeyOf(parts[^1]) is { } key ? new HotkeyChord(modifiers, key) : null;
     }
 
+    /// <summary>
+    /// A key pressed with modifiers held, as the Settings box records it: null for a key a chord can't end in (a modifier
+    /// alone, Tab, an arrow) or without Ctrl, Alt or Win — typing a letter, or Shift and a letter, is just typing.
+    /// </summary>
+    public static HotkeyChord? FromKeys(HotkeyModifiers modifiers, uint virtualKey)
+    {
+        if ((modifiers & (HotkeyModifiers.Win | HotkeyModifiers.Ctrl | HotkeyModifiers.Alt)) == 0) return null;
+        var supported = virtualKey is >= 'A' and <= 'Z' or >= '0' and <= '9' or VkSpace or >= VkF1 and < VkF1 + 24;
+        return supported ? new HotkeyChord(modifiers, virtualKey) : null;
+    }
+
     /// <summary>The canonical text: Win, Ctrl, Alt, Shift, then the key — "Win+Alt+N".</summary>
     public override string ToString()
     {
