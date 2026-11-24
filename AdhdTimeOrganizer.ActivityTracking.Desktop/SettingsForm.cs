@@ -76,16 +76,19 @@ public sealed class SettingsForm : Form
         var recording = AddPage("Recording");
         var advanced = AddPage("Advanced");
 
+        // Every row's label carries a mnemonic (Alt+letter moves to its field; unique per tab, since only the visible tab's
+        // labels answer, and never S, which is Save) and names its field for a screen reader — see AddRow.
+
         // General: what the tracker tells you outside the nudges, and the capture hotkey.
         _startRampBox = new CheckBox { Text = "On", Checked = config.StartRampEnabled, AutoSize = true };
-        AddRow(general, "Start ramp:", _startRampBox,
+        AddRow(general, "Start &ramp:", _startRampBox,
             "When a planned block starts and you are at the computer: one notice to start its timer. Needs no drift nudges.");
 
         // In the order of RampBlocks, so the selected index is the setting.
         _startRampBlocksBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 };
         _startRampBlocksBox.Items.AddRange(["Every block", "All but Optional", "Critical only"]);
         _startRampBlocksBox.SelectedIndex = (int)config.StartRampBlocks;
-        AddRow(general, "Start ramp asks about:", _startRampBlocksBox, "By the importance a block has in your planner.");
+        AddRow(general, "Start ramp &asks about:", _startRampBlocksBox, "By the importance a block has in your planner.");
 
         _blockEndBox = new CheckBox { Text = "On", Checked = config.BlockEndEnabled, AutoSize = true };
         AddRow(general, "Block-end &warning:", _blockEndBox,
@@ -106,19 +109,19 @@ public sealed class SettingsForm : Form
             "Offered besides the planned block, like a Rest or Meetings activity. Loading your activities…")!;
 
         _uploadNoticesBox = new CheckBox { Text = "On", Checked = config.UploadNoticesEnabled, AutoSize = true };
-        AddRow(general, "Upload problem notices:", _uploadNoticesBox,
+        AddRow(general, "&Upload problem notices:", _uploadNoticesBox,
             "When your session ended, uploads have been stuck for a day, or the server refused minutes. Not a nudge: the quiet conditions don't apply.");
 
         _unmappedReviewBox = new CheckBox { Text = "On", Checked = config.UnmappedReviewEnabled, AutoSize = true };
-        AddRow(general, "Evening review of unmapped time:", _unmappedReviewBox,
+        AddRow(general, "&Evening review of unmapped time:", _unmappedReviewBox,
             "At your evening-shutdown time: one notice with how much of today on this PC no rule maps, if it is worth a look. Needs no drift nudges.");
 
         _pauseRemindersBox = new CheckBox { Text = "On", Checked = config.PauseRemindersEnabled, AutoSize = true };
-        AddRow(general, "Still-paused reminder:", _pauseRemindersBox,
+        AddRow(general, "Still-&paused reminder:", _pauseRemindersBox,
             "While tracking is paused \"until I resume\": a notice after 3 hours, then at most every 6, only while you are at the computer. A timed pause gets none.");
 
         _captureHotkeyBox = new TextBox { Text = config.CaptureHotkey, Width = 160 };
-        AddRow(general, "Capture hotkey:", _captureHotkeyBox,
+        AddRow(general, "Capture &hotkey:", _captureHotkeyBox,
             $"Opens a one-line box that parks a thought on your capture list. Like {HotkeyChord.Default} or Ctrl+Shift+F9; empty turns it off. The tray menu's \"Capture a thought…\" works either way.");
 
         // Nudges: hyperfocus, drift, and when every nudge holds back.
@@ -127,47 +130,49 @@ public sealed class SettingsForm : Form
         _appNudgeAfterBox = Number(config.AppHyperfocusNudgeMinutes, ConfigLimits.AppHyperfocusNudgeMinutes, increment: 15);
         _breakLengthBox = Number(config.BreakMinutes, ConfigLimits.BreakMinutes);
         _breakTimerBox = Number(config.BreakTimerMinutes, ConfigLimits.BreakTimerMinutes);
-        _quietFullscreenBox = new CheckBox { Text = "Full screen or presenting", Checked = config.QuietWhenFullscreen, AutoSize = true };
-        _quietMicrophoneBox = new CheckBox { Text = "Microphone in use (a call)", Checked = config.QuietWhenMicrophoneInUse, AutoSize = true };
+        _quietFullscreenBox = new CheckBox { Text = "&Full screen or presenting", Checked = config.QuietWhenFullscreen, AutoSize = true };
+        _quietMicrophoneBox = new CheckBox { Text = "&Microphone in use (a call)", Checked = config.QuietWhenMicrophoneInUse, AutoSize = true };
 
-        AddRow(nudges, "Hyperfocus nudges:", _nudgesEnabledBox, null);
-        AddRow(nudges, "Nudge after (min):", _nudgeAfterBox, "At the computer this long without a break.");
-        AddRow(nudges, "Same app, nudge after (min):", _appNudgeAfterBox,
+        AddRow(nudges, "&Hyperfocus nudges:", _nudgesEnabledBox, null);
+        AddRow(nudges, "&Nudge after (min):", _nudgeAfterBox, "At the computer this long without a break.");
+        AddRow(nudges, "Same a&pp, nudge after (min):", _appNudgeAfterBox,
             "In one app this long without a break from it. 0 turns it off.");
-        AddRow(nudges, "A break is away for (min):", _breakLengthBox,
+        AddRow(nudges, "A &break is away for (min):", _breakLengthBox,
             "No input, no sound in the foreground and no call for this long ends a stretch.");
-        AddRow(nudges, "Break timer (min):", _breakTimerBox, "How long \"Taking a break\" lasts before the back-to-it nudge.");
+        AddRow(nudges, "Break &timer (min):", _breakTimerBox, "How long \"Taking a break\" lasts before the back-to-it nudge.");
 
         _driftEnabledBox = new CheckBox { Text = "On", Checked = config.DriftNudgesEnabled, AutoSize = true };
         _driftAfterBox = Number(config.DriftNudgeMinutes, ConfigLimits.DriftNudgeMinutes, increment: 5);
 
-        AddRow(nudges, "Drift nudges:", _driftEnabledBox,
+        AddRow(nudges, "&Drift nudges:", _driftEnabledBox,
             "When your planner says one thing and your apps another. Apps without a mapping rule don't count either way.");
-        AddRow(nudges, "Off plan, nudge after (min):", _driftAfterBox, "At most once per planned block.");
+        AddRow(nudges, "&Off plan, nudge after (min):", _driftAfterBox, "At most once per planned block.");
 
-        AddRow(nudges, "Stay quiet while:", _quietFullscreenBox, null);
-        AddRow(nudges, "", _quietMicrophoneBox, null);
+        // The checkboxes carry their own mnemonics; the label only groups them, so it names each in full.
+        AddRow(nudges, "Stay quiet while:", _quietFullscreenBox, null, "Stay quiet while full screen or presenting");
+        AddRow(nudges, "", _quietMicrophoneBox, null, "Stay quiet while the microphone is in use (a call)");
 
         // Time chime.
         var chime = ChimeSettings.From(config);
         _chimeEnabledBox = new CheckBox { Text = "On", Checked = config.TimeChimeEnabled, AutoSize = true };
-        AddRow(chimePage, "Time chime:", _chimeEnabledBox,
+        AddRow(chimePage, "Time &chime:", _chimeEnabledBox,
             "A silent \"15 min on YouTube\" now and then, while you stay on something you chose. Quiet inside a planned block while drift nudges are on.");
 
         _chimeIntervalBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100 };
         _chimeIntervalBox.Items.AddRange(ChimeSettings.IntervalChoices.Select(m => (object)$"{m} min").ToArray());
         _chimeIntervalBox.SelectedIndex = Array.IndexOf(ChimeSettings.IntervalChoices, (int)chime.Interval.TotalMinutes);
-        AddRow(chimePage, "Chime every:", _chimeIntervalBox, "Of continuous time. More than 3 minutes on something else starts it over.");
+        AddRow(chimePage, "Chime &every:", _chimeIntervalBox, "Of continuous time. More than 3 minutes on something else starts it over.");
 
-        _chimeDistractionsBox = new CheckBox { Text = "Chime my distractions", Checked = config.TimeChimeDistractions, AutoSize = true };
-        AddRow(chimePage, "", _chimeDistractionsBox, "The activities and categories you marked a distraction in the web app.");
+        _chimeDistractionsBox = new CheckBox { Text = "Chime my &distractions", Checked = config.TimeChimeDistractions, AutoSize = true };
+        AddRow(chimePage, "", _chimeDistractionsBox, "The activities and categories you marked a distraction in the web app.",
+            "Chime my distractions");
 
         _chimeTargetsBox = new CheckedListBox { CheckOnClick = true, Width = 260, Height = 110, IntegralHeight = false };
         foreach (var candidate in _chimeCandidates)
             _chimeTargetsBox.Items.Add(candidate.IsDistraction ? $"{candidate.Name} (distraction)" : candidate.Name,
                 chime.Chimes(candidate.Key, candidate.IsDistraction));
         _chimeDistractionsBox.CheckedChanged += (_, _) => FollowDistractions(_chimeDistractionsBox.Checked);
-        AddRow(chimePage, "Chime on:", _chimeTargetsBox,
+        AddRow(chimePage, "Chime &on:", _chimeTargetsBox,
             _chimeCandidates.Count == 0 ? "Nothing sent today yet: what you use today appears here." : "Today's activities, your distractions and earlier choices.");
 
         // Recording: what counts as being at the computer, which background windows count, what is kept private.
@@ -180,16 +185,17 @@ public sealed class SettingsForm : Form
         _maxBackgroundBox = Number(config.MaxBackgroundWindowsPerMonitor, ConfigLimits.MaxBackgroundWindowsPerMonitor);
 
         // The idle hint names a figure that depends on the poll interval, on the Advanced tab.
-        var idleHint = AddRow(recording, "Idle after (s):", _idleThresholdBox,
+        var idleHint = AddRow(recording, "&Idle after (s):", _idleThresholdBox,
             IdleHint(config.IdleThresholdSeconds, config.PollIntervalMs))!;
         void RefreshIdleHint(object? sender, EventArgs e) =>
-            idleHint.Text = IdleHint((int)_idleThresholdBox.Value, (int)_pollIntervalBox.Value);
+            idleHint.Text = _idleThresholdBox.AccessibleDescription =
+                IdleHint((int)_idleThresholdBox.Value, (int)_pollIntervalBox.Value);
         _idleThresholdBox.ValueChanged += RefreshIdleHint;
         _pollIntervalBox.ValueChanged += RefreshIdleHint;
-        AddRow(recording, "Watching / listening (min):", _passiveIdleBox,
+        AddRow(recording, "&Watching / listening (min):", _passiveIdleBox,
             "How long a foreground window playing sound keeps you present without input. 0 turns it off.");
-        AddRow(recording, "Background window min area (%):", _minBackgroundBox, null);
-        AddRow(recording, "Background windows per monitor:", _maxBackgroundBox, null);
+        AddRow(recording, "Background window min &area (%):", _minBackgroundBox, null);
+        AddRow(recording, "Background windows per &monitor:", _maxBackgroundBox, null);
 
         var ignoreRulesLink = new LinkLabel { Text = "Ignore rules and private windows…", AutoSize = true, Margin = new Padding(3, 12, 3, 3) };
         ignoreRulesLink.LinkClicked += OnEditPrivacy;
@@ -197,14 +203,14 @@ public sealed class SettingsForm : Form
         recording.SetColumnSpan(ignoreRulesLink, 2);
 
         // Advanced: where the server is, and how often the rest of the desktop is looked at.
-        AddRow(advanced, "Server URL:", _apiUrlBox, "Changing it signs you out.");
-        AddRow(advanced, "Web app URL:", _webAppUrlBox, "Where the planner and your mappings open.");
-        AddRow(advanced, "Poll interval (ms):", _pollIntervalBox,
+        AddRow(advanced, "Server &URL:", _apiUrlBox, "Changing it signs you out.");
+        AddRow(advanced, "&Web app URL:", _webAppUrlBox, "Where the planner and your mappings open.");
+        AddRow(advanced, "&Poll interval (ms):", _pollIntervalBox,
             "Idleness, background windows, sound. The window in front is followed as it changes.");
 
         _errorLabel = new Label { AutoSize = true, ForeColor = Color.Red, MaximumSize = new Size(560, 0) };
 
-        var okButton = new Button { Text = "Save", AutoSize = true };
+        var okButton = new Button { Text = "&Save", AutoSize = true };
         okButton.Click += OnSave;
         var cancelButton = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
 
@@ -352,10 +358,13 @@ public sealed class SettingsForm : Form
         Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
     }
 
-    /// <summary>Says what is wrong in the footer and takes the user to the field, on whichever tab it is.</summary>
+    /// <summary>
+    /// Says what is wrong in the footer and takes the user to the field, on whichever tab it is. A screen reader follows the
+    /// focus to the field, so the message is also announced: it would not read a label that merely changed.
+    /// </summary>
     private void ShowError(Control field, string message)
     {
-        _errorLabel.Text = message;
+        FormAccessibility.Announce(_errorLabel, message);
         for (Control? parent = field.Parent; parent is not null; parent = parent.Parent)
             if (parent is TabPage page)
             {
@@ -374,11 +383,20 @@ public sealed class SettingsForm : Form
         Width = 100
     };
 
+    /// <summary>
+    /// A label, its field and the hint under it. The field is named after the label for a screen reader — so a checkbox
+    /// that says "On" is read as "Drift nudges" — and the hint is its description. The label comes just before the field
+    /// in the tab order, so its mnemonic moves to the field.
+    /// </summary>
+    /// <param name="accessibleName">For a field the label does not name by itself; by default the label without its
+    /// mnemonic and colon.</param>
     /// <returns>The hint's label, for a hint that follows other fields; null without a hint.</returns>
-    private static Label? AddRow(TableLayoutPanel layout, string label, Control input, string? hint)
+    private static Label? AddRow(TableLayoutPanel layout, string label, Control input, string? hint, string? accessibleName = null)
     {
         layout.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 6, 3, 3) });
         layout.Controls.Add(input);
+        input.AccessibleName = accessibleName ?? FormAccessibility.NameOf(label);
+        input.AccessibleDescription = hint;
 
         if (hint is null) return null;
 

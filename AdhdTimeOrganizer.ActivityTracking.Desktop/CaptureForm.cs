@@ -50,7 +50,14 @@ public sealed class CaptureForm : Form
         if (planLine is not null)
             layout.Controls.Add(new Label { Text = planLine, AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(440, 0) });
 
-        _textBox = new TextBox { Width = 440, MaxLength = CaptureQueue.MaxTextLength };
+        _textBox = new TextBox
+        {
+            Width = 440,
+            MaxLength = CaptureQueue.MaxTextLength,
+            AccessibleName = "Thought",
+            AccessibleDescription = planLine is null ? "Enter parks it on your capture list, Esc cancels."
+                : $"{planLine}. Enter parks it on your capture list, Esc cancels."
+        };
         layout.Controls.Add(_textBox);
         layout.Controls.Add(new Label { Text = "Enter parks it on your capture list · Esc cancels", AutoSize = true, ForeColor = SystemColors.GrayText });
 

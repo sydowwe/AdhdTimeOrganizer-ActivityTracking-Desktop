@@ -64,37 +64,69 @@ public sealed class PrivacyForm : Form
 
         _hidePrivateBox = new CheckBox
         {
-            Text = "Hide the titles of private browser windows (Firefox Private Browsing, Edge InPrivate)",
+            // Mnemonics: Alt+H this, Alt+W the handling, Alt+R the rules, Alt+S Save.
+            Text = "&Hide the titles of private browser windows (Firefox Private Browsing, Edge InPrivate)",
             Checked = config.HidePrivateWindows,
             AutoSize = true
         };
         layout.Controls.Add(_hidePrivateBox);
 
         var handlingRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
-        handlingRow.Controls.Add(new Label { Text = "Private and hidden-title windows:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
-        _handlingBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
+        handlingRow.Controls.Add(new Label { Text = "Private and hidden-title &windows:", AutoSize = true, Margin = new Padding(3, 6, 3, 3) });
+        _handlingBox = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = 330,
+            AccessibleName = "Private and hidden-title windows"
+        };
         _handlingBox.Items.AddRange(["Record as \"<app> - PRIVATE\" (the time still counts)", "Don't record them"]);
         _handlingBox.SelectedIndex = config.PrivateWindowHandling == PrivateWindowHandling.Drop ? 1 : 0;
         handlingRow.Controls.Add(_handlingBox);
         layout.Controls.Add(handlingRow);
 
-        layout.Controls.Add(Hint(
+        const string rulesHint =
             "Rules below apply before anything is saved or sent, so a matching title never leaves this computer. " +
             "Leave Process empty for any app and Title empty for any title. A title rule matches the window's full " +
             "title and the shortened one the dashboards show. Ignore wins over Hide title. " +
-            "Your rules from the web app are applied too, just before upload."));
+            "Your rules from the web app are applied too, just before upload.";
+        layout.Controls.Add(Hint(rulesHint));
+        // Just before the grid in the tab order, so its mnemonic moves there.
+        layout.Controls.Add(new Label { Text = "Your &rules on this computer:", AutoSize = true, Margin = new Padding(3, 3, 3, 0) });
 
-        _actionColumn = new DataGridViewComboBoxColumn { HeaderText = "Action", Width = 90, FlatStyle = FlatStyle.Flat };
+        // A screen reader names a cell by its column's header; the tooltip says what goes in it.
+        _actionColumn = new DataGridViewComboBoxColumn
+        {
+            HeaderText = "Action", Width = 90, FlatStyle = FlatStyle.Flat,
+            ToolTipText = "Ignore drops the window; Hide title keeps its time under the app's name."
+        };
         _actionColumn.Items.AddRange(ActionIgnore, ActionHideTitle);
-        _processColumn = new DataGridViewTextBoxColumn { HeaderText = "Process", Width = 150 };
-        _processMatchColumn = new DataGridViewComboBoxColumn { HeaderText = "Process match", Width = 95, FlatStyle = FlatStyle.Flat };
+        _processColumn = new DataGridViewTextBoxColumn
+        {
+            HeaderText = "Process", Width = 150,
+            ToolTipText = "The app's process name, like chrome. Empty matches any app."
+        };
+        _processMatchColumn = new DataGridViewComboBoxColumn
+        {
+            HeaderText = "Process match", Width = 95, FlatStyle = FlatStyle.Flat,
+            ToolTipText = "How the process name is compared."
+        };
         _processMatchColumn.Items.AddRange(MatchTypes.Cast<object>().ToArray());
-        _titleColumn = new DataGridViewTextBoxColumn { HeaderText = "Title", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill };
-        _titleMatchColumn = new DataGridViewComboBoxColumn { HeaderText = "Title match", Width = 95, FlatStyle = FlatStyle.Flat };
+        _titleColumn = new DataGridViewTextBoxColumn
+        {
+            HeaderText = "Title", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
+            ToolTipText = "Text in the window title. Empty matches any title."
+        };
+        _titleMatchColumn = new DataGridViewComboBoxColumn
+        {
+            HeaderText = "Title match", Width = 95, FlatStyle = FlatStyle.Flat,
+            ToolTipText = "How the title is compared; Empty title matches windows without one."
+        };
         _titleMatchColumn.Items.AddRange(MatchTypes.Append(EmptyTitle).Cast<object>().ToArray());
 
         _rulesGrid = new DataGridView
         {
+            AccessibleName = "Your rules on this computer",
+            AccessibleDescription = rulesHint,
             Width = 760,
             Height = 300,
             AllowUserToAddRows = true,
@@ -116,7 +148,7 @@ public sealed class PrivacyForm : Form
         _errorLabel = new Label { AutoSize = true, ForeColor = Color.Red, MaximumSize = new Size(760, 0) };
         layout.Controls.Add(_errorLabel);
 
-        var okButton = new Button { Text = "Save", AutoSize = true };
+        var okButton = new Button { Text = "&Save", AutoSize = true };
         okButton.Click += OnSave;
         var cancelButton = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
 
@@ -177,8 +209,9 @@ public sealed class PrivacyForm : Form
 
             if (Invalid(rule) is { } error)
             {
-                _errorLabel.Text = $"Row {row.Index + 1}: {error}";
+                FormAccessibility.Announce(_errorLabel, $"Row {row.Index + 1}: {error}");
                 _rulesGrid.CurrentCell = row.Cells[0];
+                _rulesGrid.Focus();
                 return;
             }
 
