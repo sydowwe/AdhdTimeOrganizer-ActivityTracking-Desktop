@@ -175,6 +175,50 @@ public sealed class OutboxStoreTests : IDisposable
         Assert.Equal(2, _store.Pending(NineAm.AddMinutes(10), max: 2).Count);
     }
 
+    /// <summary>Review M3: a window deleted unsent past the retention is a lost minute, and used to be a log line only.</summary>
+    [Fact]
+    public void Pending_CountsTheWindowsItDeletesPastTheRetention()
+    {
+        _store.Save(Window(NineAm, Entry("a", 10)));
+        _store.Save(Window(NineAm.AddMinutes(1), Entry("b", 10)));
+        _store.Save(Window(NineAm.AddDays(30).AddMinutes(5), Entry("c", 10)));
+
+        var pending = _store.Pending(NineAm.AddDays(30).AddMinutes(3), max: 10);
+
+        Assert.Equal([NineAm.AddDays(30).AddMinutes(5)], pending.Select(p => p.Window.WindowStart));
+        Assert.Equal(2, _store.ExpiredWindows);
+
+        _store.Pending(NineAm.AddDays(30).AddMinutes(3), max: 10);
+        Assert.Equal(2, _store.ExpiredWindows); // gone, so counted once
+    }
+
+    /// <summary>
+    /// Windows held back after server errors are left out without using up the pass's budget — fifty of them must not starve
+    /// the good ones — and the retention still applies to them.
+    /// </summary>
+    [Fact]
+    public void Pending_LeavesSkippedWindowsOut_WithoutCountingThemTowardsTheMax()
+    {
+        for (var m = 0; m < 4; m++) _store.Save(Window(NineAm.AddMinutes(m), Entry("a", 10)));
+        _store.Save(Window(NineAm.AddDays(-31), Entry("old", 10)));
+
+        var pending = _store.Pending(NineAm.AddMinutes(10), max: 2, skip: start => start < NineAm.AddMinutes(2));
+
+        Assert.Equal([NineAm.AddMinutes(2), NineAm.AddMinutes(3)], pending.Select(p => p.Window.WindowStart));
+        Assert.Equal(1, _store.ExpiredWindows);
+    }
+
+    /// <summary>A held-back window is still waiting, but "nothing has been uploaded for a day" is not said of it.</summary>
+    [Fact]
+    public void Summary_CountsAHeldBackWindow_ButDoesNotNameItTheOldest()
+    {
+        _store.Save(Window(NineAm, Entry("a", 10)));
+        _store.Save(Window(NineAm.AddMinutes(5), Entry("b", 10)));
+
+        Assert.Equal(new OutboxSummary(2, NineAm.AddMinutes(5)), _store.Summary([NineAm]));
+        Assert.Equal(new OutboxSummary(2, null), _store.Summary([NineAm, NineAm.AddMinutes(5)]));
+    }
+
     private static ActivityWindow Window(DateTime start, params ActivityEntry[] entries) =>
         new() { WindowStart = start, Entries = entries.ToList() };
 

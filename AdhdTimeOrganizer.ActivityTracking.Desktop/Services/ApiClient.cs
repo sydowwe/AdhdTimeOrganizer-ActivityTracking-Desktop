@@ -39,7 +39,8 @@ public sealed record TrackerRulesResult(TrackerRulesFetch Status, IReadOnlyList<
 
 /// <param name="Response">What the server resolved the minute to; null unless sent, and from a server that predates the answer.</param>
 /// <param name="StatusCode">The server's answer; null when there was none (offline, a token that wouldn't refresh).</param>
-public sealed record HeartbeatOutcome(SendResult Result, HeartbeatResponse? Response = null, int? StatusCode = null);
+/// <param name="RetryAfter">A waiting answer's <c>Retry-After</c> (a 429, a 503), as a duration; null without one.</param>
+public sealed record HeartbeatOutcome(SendResult Result, HeartbeatResponse? Response = null, int? StatusCode = null, TimeSpan? RetryAfter = null);
 
 public enum CoverageFetch
 {
@@ -98,6 +99,12 @@ public sealed class ApiClient(AppConfig config, HttpMessageHandler? handler = nu
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private readonly ILogger _log = Log.ForContext<ApiClient>();
     private volatile string? _accessToken;
+
+    /// <summary>
+    /// When the access token held is refreshed ahead of its expiry, in UTC ticks on this PC's clock (wall time, so a sleep
+    /// counts); 0 when its lifetime is unknown — then a 401 refreshes it. Set before <see cref="_accessToken"/>.
+    /// </summary>
+    private long _refreshDueTicks;
 
     /// <summary>When the last refresh that may have rotated the token without us seeing the answer ended; only under the gate.</summary>
     private long? _uncertainSince;
@@ -367,7 +374,8 @@ public sealed class ApiClient(AppConfig config, HttpMessageHandler? handler = nu
                 else
                     _log.Warning("Window {WindowStart} answered {StatusCode} ({Result})",
                         window.WindowStart, (int)response.StatusCode, result);
-                return new HeartbeatOutcome(result, StatusCode: (int)response.StatusCode);
+                return new HeartbeatOutcome(result, StatusCode: (int)response.StatusCode,
+                    RetryAfter: SendRetryPolicy.ReadRetryAfter(response.Headers.RetryAfter, _time.GetUtcNow()));
             }
             return new HeartbeatOutcome(result, ReadHeartbeatResponse(body), (int)response.StatusCode);
         }
@@ -727,10 +735,15 @@ public sealed class ApiClient(AppConfig config, HttpMessageHandler? handler = nu
     }
 
     /// <summary>
-    /// Sends a request with the session's access token, refreshing it first when there is none and once more on a
-    /// 401. The response is null when no usable token could be had; the outcome then says why.
+    /// Sends a request with the session's access token, refreshing it first when there is none or it runs out within
+    /// <see cref="RefreshPolicy.RefreshAhead"/>, and once more on a 401. The response is null when no usable token could be
+    /// had; the outcome then says why.
     /// </summary>
-    /// <remarks><paramref name="createRequest"/> is called once per attempt: a request message cannot be sent twice.</remarks>
+    /// <remarks>
+    /// <para><paramref name="createRequest"/> is called once per attempt: a request message cannot be sent twice.</para>
+    /// <para>A refresh ahead of time that can't be had now (offline, held back after a lost answer) sends with the token
+    /// held: it may still be good, and a 401 refreshes as before.</para>
+    /// </remarks>
     private async Task<(HttpResponseMessage? Response, RefreshOutcome Outcome)> SendAuthorizedAsync(
         Func<HttpRequestMessage> createRequest, CancellationToken ct)
     {
@@ -740,6 +753,13 @@ public sealed class ApiClient(AppConfig config, HttpMessageHandler? handler = nu
             var outcome = await RefreshTokenAsync(null, ct);
             if (outcome != RefreshOutcome.Refreshed) return (null, outcome);
             token = _accessToken;
+        }
+        else if (Interlocked.Read(ref _refreshDueTicks) is var due and > 0 && _time.GetUtcNow().UtcTicks >= due)
+        {
+            _log.Debug("The access token runs out within {Ahead} — refreshing it first", RefreshPolicy.RefreshAhead);
+            var outcome = await RefreshTokenAsync(token, ct);
+            if (outcome == RefreshOutcome.Rejected) return (null, outcome);
+            if (outcome == RefreshOutcome.Refreshed) token = _accessToken;
         }
 
         var response = await SendWithTokenAsync(createRequest, token, ct);
@@ -845,6 +865,9 @@ public sealed class ApiClient(AppConfig config, HttpMessageHandler? handler = nu
 
     private void StoreTokens(TokenResponse tokens)
     {
+        // Before the token itself: a reader that sees the new token must not see the old one's due time and refresh at once.
+        var due = RefreshPolicy.RefreshDueAt(_time.GetUtcNow(), RefreshPolicy.LifetimeOf(tokens.AccessToken));
+        Interlocked.Exchange(ref _refreshDueTicks, due?.UtcTicks ?? 0);
         _accessToken = tokens.AccessToken;
         config.RefreshToken = tokens.RefreshToken;
         config.Save();

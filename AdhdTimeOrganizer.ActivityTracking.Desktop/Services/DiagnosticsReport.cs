@@ -51,10 +51,12 @@ public static class DiagnosticsReport
         text.AppendLine($"Signed in: {(!string.IsNullOrEmpty(config.RefreshToken) ? "yes" : "no")}");
         text.AppendLine($"Tracking: {Describe(status, config.PausedSinceUtc, nowUtc)}");
         text.AppendLine($"Outbox: {status.PendingWindows} min waiting" +
-                        (status.OldestPendingUtc is { } oldest ? $", oldest from {oldest:yyyy-MM-dd HH:mm} UTC" : ""));
+                        (status.OldestPendingUtc is { } oldest ? $", oldest from {oldest:yyyy-MM-dd HH:mm} UTC" : "") +
+                        (status.HeldBackWindows > 0 ? $", {status.HeldBackWindows} held back after repeated server errors" : ""));
         text.AppendLine($"Last send: {(status.LastSendResult?.ToString() ?? "none yet")}" +
                         (status.LastSentUtc is { } sent ? $", last stored {sent:yyyy-MM-dd HH:mm:ss} UTC" : ", nothing stored since start"));
         text.AppendLine($"Dropped by the server since start: {status.RejectedWindows} min");
+        text.AppendLine($"Deleted unsent past the 30-day retention since start: {status.ExpiredWindows} min");
         text.AppendLine($"Pause keep-alive: {DescribeKeepAlive(keepAlive)}");
         text.AppendLine($"Poll error: {DescribePollError(status, nowUtc)}");
         text.AppendLine($"Last poll: {(status.LastPollUtc is { } lastPoll ? $"{lastPoll:yyyy-MM-dd HH:mm:ss} UTC" : "none since start")}, " +

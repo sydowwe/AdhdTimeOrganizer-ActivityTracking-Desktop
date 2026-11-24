@@ -134,7 +134,8 @@ public sealed class DriftPolicy
     public void Record(DateTime nowUtc, MinuteVerdict minute)
     {
         if (minute.WindowStartUtc < nowUtc - FreshFor) return;
-        // The send loop goes oldest first; a repeat of a minute (sent again after a flush) is already counted.
+        // A repeat of a minute (sent again after a flush) is already counted, and an older one arriving after a newer — one the
+        // send loop went past after a server error (SendRetryPolicy) — would count out of order; both are skipped.
         if (_lastMinuteUtc is { } last && minute.WindowStartUtc <= last) return;
         _lastMinuteUtc = minute.WindowStartUtc;
 

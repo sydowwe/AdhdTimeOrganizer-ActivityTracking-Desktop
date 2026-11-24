@@ -8,24 +8,29 @@ public enum UploadProblem
     /// <summary>Signed in, but the oldest unsent minute is a day old: offline, a failing server, rules never fetched.</summary>
     Stalled,
 
-    /// <summary>The server refused windows for their content. Each one is a lost minute.</summary>
+    /// <summary>Windows lost: refused by the server for their content, or deleted unsent past the outbox retention.</summary>
     Dropped
 }
 
 /// <param name="HasSession">A refresh token is saved.</param>
 /// <param name="IsPaused">A pause is in force.</param>
 /// <param name="PendingWindows">Minutes waiting in the outbox.</param>
-/// <param name="OldestPendingUtc">When the oldest of them began; null with an empty outbox.</param>
+/// <param name="OldestPendingUtc">When the oldest of them began, the held-back ones left out; null with an empty outbox.</param>
 /// <param name="RejectedWindows">Windows the server has refused since the tracker started.</param>
 /// <param name="LastStatusCode">The last heartbeat's answer; null when there was none (offline).</param>
+/// <param name="ExpiredWindows">Windows deleted unsent past the outbox retention since the tracker started.</param>
 public sealed record UploadSnapshot(
-    bool HasSession, bool IsPaused, int PendingWindows, DateTime? OldestPendingUtc, int RejectedWindows, int? LastStatusCode = null);
+    bool HasSession, bool IsPaused, int PendingWindows, DateTime? OldestPendingUtc, int RejectedWindows, int? LastStatusCode = null,
+    int ExpiredWindows = 0);
 
 /// <summary>What a notice says. Numbers only — nothing the user wrote.</summary>
 /// <param name="StalledFor">For <see cref="UploadProblem.Stalled"/>: how old the oldest unsent minute is.</param>
-/// <param name="Dropped">For <see cref="UploadProblem.Dropped"/>: windows refused since the last notice.</param>
+/// <param name="Dropped">For <see cref="UploadProblem.Dropped"/>: windows lost since the last notice, both kinds.</param>
 /// <param name="StatusCode">For <see cref="UploadProblem.Stalled"/>: the server's last answer, which says why; null when offline.</param>
-public sealed record UploadNotice(UploadProblem Problem, int PendingWindows, TimeSpan StalledFor, int Dropped, int? StatusCode = null);
+/// <param name="Expired">For <see cref="UploadProblem.Dropped"/>: how many of <paramref name="Dropped"/> were deleted unsent past the
+/// retention rather than refused.</param>
+public sealed record UploadNotice(UploadProblem Problem, int PendingWindows, TimeSpan StalledFor, int Dropped, int? StatusCode = null,
+    int Expired = 0);
 
 /// <param name="Show">A notice to show now; it replaces one still in the notification centre.</param>
 /// <param name="Withdraw">The notice still out is out of date. Never set together with <paramref name="Show"/>.</param>
@@ -51,7 +56,10 @@ public sealed record UploadHealthChange(UploadNotice? Show, bool Withdraw);
 /// <see cref="StallGrace"/>: a PC waking from a long sleep finds a minute a day old that nothing has tried to send yet,
 /// and the send loop and the network need a moment. A drop notice waits through that grace too. <b>Dropped</b> is an
 /// event, not a state, so it is counted in batches of <see cref="DroppedBatch"/> since the last notice and its toast is
-/// not withdrawn when things look better; it leaves when the tracker exits.
+/// not withdrawn when things look better; it leaves when the tracker exits. It counts both ways a minute is lost: the
+/// server refusing it, and the outbox deleting it unsent after the retention (review M3) — which used to be a log line only.
+/// A window held back after repeated server errors (<see cref="SendRetryPolicy"/>) is not in the stall measure: the
+/// others are arriving, and "nothing has been uploaded" would be false.
 /// </para>
 /// <para>
 /// <b>Not nagging.</b> A notice is shown once per episode and again at most every <see cref="RepeatEvery"/> while it
@@ -73,6 +81,7 @@ public sealed class UploadHealthPolicy
     private UploadProblem? _shown;
     private DateTime _shownUtc;
     private int _droppedAtLastNotice;
+    private int _expiredAtLastNotice;
 
     public UploadHealthChange Evaluate(DateTime nowUtc, UploadSnapshot snapshot, bool enabled)
     {
@@ -87,7 +96,8 @@ public sealed class UploadHealthPolicy
 
         var signedOut = _signedOutSince is { } since && nowUtc - since >= SignedOutGrace;
         var stalled = _overdueSince is { } overdueSince && nowUtc - overdueSince >= StallGrace;
-        var dropped = Math.Max(0, snapshot.RejectedWindows - _droppedAtLastNotice);
+        var dropped = Math.Max(0, snapshot.RejectedWindows + snapshot.ExpiredWindows - _droppedAtLastNotice);
+        var expired = Math.Min(dropped, Math.Max(0, snapshot.ExpiredWindows - _expiredAtLastNotice));
 
         UploadProblem? current =
             signedOut ? UploadProblem.SignedOut
@@ -108,12 +118,17 @@ public sealed class UploadHealthPolicy
         {
             _shown = problem;
             _shownUtc = nowUtc;
-            if (problem == UploadProblem.Dropped) _droppedAtLastNotice = snapshot.RejectedWindows;
+            if (problem == UploadProblem.Dropped)
+            {
+                _droppedAtLastNotice = snapshot.RejectedWindows + snapshot.ExpiredWindows;
+                _expiredAtLastNotice = snapshot.ExpiredWindows;
+            }
 
             show = new UploadNotice(problem, snapshot.PendingWindows,
                 problem == UploadProblem.Stalled ? stalledFor : TimeSpan.Zero,
                 problem == UploadProblem.Dropped ? dropped : 0,
-                problem == UploadProblem.Stalled ? snapshot.LastStatusCode : null);
+                problem == UploadProblem.Stalled ? snapshot.LastStatusCode : null,
+                problem == UploadProblem.Dropped ? expired : 0);
         }
 
         return new UploadHealthChange(show, withdraw && show is null);

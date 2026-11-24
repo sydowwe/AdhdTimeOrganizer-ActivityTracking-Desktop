@@ -108,6 +108,20 @@ public class NudgeToastTests
         Assert.Contains("update it", NudgeToast.Text(Upload(UploadProblem.Dropped)).Body);
     }
 
+    /// <summary>Review M3: a minute deleted unsent after 30 days is not one the server refused, and "update it" would be wrong.</summary>
+    [Fact]
+    public void Text_Dropped_SaysWhetherTheMinutesWereRefusedOrDeletedUnsent()
+    {
+        static (string Title, string Body) Dropped(int dropped, int expired) => NudgeToast.Text(new Nudge(1, NudgeKind.UploadHealth,
+            TimeSpan.Zero, null, Upload: new UploadNotice(UploadProblem.Dropped, 0, TimeSpan.Zero, dropped, Expired: expired)));
+
+        Assert.Equal("4 min of tracked time was deleted unsent", Dropped(4, 4).Title);
+        Assert.Contains("waited 30 days", Dropped(4, 4).Body);
+        Assert.Equal("4 min of tracked time was lost", Dropped(4, 1).Title);
+        Assert.Contains("refused some", Dropped(4, 1).Body);
+        Assert.Equal("4 min of tracked time was refused", Dropped(4, 0).Title);
+    }
+
     /// <summary>Review L2: "Check the connection" only when there was no answer; a 403 is the account, not the Wi-Fi.</summary>
     [Theory]
     [InlineData(null, "Check the connection")]

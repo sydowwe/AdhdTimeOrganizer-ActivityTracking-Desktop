@@ -67,13 +67,23 @@ public sealed class OutboxStore(string directory, TimeSpan retention)
         }
     }
 
+    private int _expiredWindows;
+
+    /// <summary>
+    /// Windows deleted unsent because they passed the retention, since this store was made — each one a lost minute, counted
+    /// with the server's refusals in the "dropped" figure (review M3).
+    /// </summary>
+    public int ExpiredWindows => Volatile.Read(ref _expiredWindows);
+
     /// <summary>
     /// Up to <paramref name="max"/> pending windows, oldest first. Bounded so a long offline stretch is not re-read in
-    /// full on every send attempt. On the way: windows past the retention are deleted; a file that is not a window is
-    /// renamed to <c>.bad</c> (kept for the retention, then deleted); a file that could not be opened — locked for a
-    /// moment by a scanner or a backup — is left for the next pass.
+    /// full on every send attempt. On the way: windows past the retention are deleted and counted
+    /// (<see cref="ExpiredWindows"/>); a file that is not a window is renamed to <c>.bad</c> (kept for the retention, then
+    /// deleted); a file that could not be opened — locked for a moment by a scanner or a backup — is left for the next pass.
     /// </summary>
-    public List<OutboxItem> Pending(DateTime nowUtc, int max)
+    /// <param name="skip">Windows to leave out by their start — held back after repeated server errors; they don't count
+    /// towards <paramref name="max"/>, and the retention still applies to them.</param>
+    public List<OutboxItem> Pending(DateTime nowUtc, int max, Func<DateTime, bool>? skip = null)
     {
         lock (_gate)
         {
@@ -106,8 +116,11 @@ public sealed class OutboxStore(string directory, TimeSpan retention)
                     _log.Warning("Dropping window {WindowStart} — older than the {Days}-day outbox retention",
                         window.WindowStart, retention.TotalDays);
                     File.Delete(path);
+                    Interlocked.Increment(ref _expiredWindows);
                     continue;
                 }
+
+                if (skip?.Invoke(window.WindowStart) == true) continue;
 
                 items.Add(new OutboxItem(path, window, File.GetLastWriteTimeUtc(path)));
             }
@@ -137,7 +150,9 @@ public sealed class OutboxStore(string directory, TimeSpan retention)
     /// How many windows are waiting and when the oldest began, from the file names alone — no file is opened, so the
     /// tray can ask every couple of seconds.
     /// </summary>
-    public OutboxSummary Summary()
+    /// <param name="heldBack">Window starts left out of the oldest (still counted): held back after repeated server errors
+    /// while others go, so "nothing has been uploaded for a day" is not said of them.</param>
+    public OutboxSummary Summary(IReadOnlyCollection<DateTime>? heldBack = null)
     {
         lock (_gate)
         {
@@ -150,7 +165,8 @@ public sealed class OutboxStore(string directory, TimeSpan retention)
                 count++;
                 if (DateTime.TryParseExact(Path.GetFileNameWithoutExtension(path), FileNameFormat, CultureInfo.InvariantCulture,
                         DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var start)
-                    && (oldest is null || start < oldest))
+                    && (oldest is null || start < oldest)
+                    && heldBack?.Contains(start) != true)
                     oldest = start;
             }
             return new OutboxSummary(count, oldest);

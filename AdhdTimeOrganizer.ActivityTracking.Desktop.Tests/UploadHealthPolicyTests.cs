@@ -162,6 +162,21 @@ public class UploadHealthPolicyTests
         Assert.Equal(3, At(TimeSpan.FromDays(2), Healthy() with { RejectedWindows = 6 }).Show!.Dropped);
     }
 
+    /// <summary>
+    /// Review M3: a window the outbox deleted unsent after 30 days is a lost minute too. It used to be a log line only; now it
+    /// counts towards the batch with the refusals, and the notice says how many of the batch it was.
+    /// </summary>
+    [Fact]
+    public void Dropped_CountsWindowsDeletedPastTheRetention_WithTheRefusals()
+    {
+        var notice = At(TimeSpan.Zero, Healthy() with { RejectedWindows = 1, ExpiredWindows = 2 }).Show;
+        Assert.Equal(new UploadNotice(UploadProblem.Dropped, 0, TimeSpan.Zero, 3, Expired: 2), notice);
+
+        Assert.Null(At(TimeSpan.FromDays(2), Healthy() with { RejectedWindows = 1, ExpiredWindows = 4 }).Show);
+        Assert.Equal(new UploadNotice(UploadProblem.Dropped, 0, TimeSpan.Zero, 3, Expired: 3),
+            At(TimeSpan.FromDays(2), Healthy() with { RejectedWindows = 1, ExpiredWindows = 5 }).Show);
+    }
+
     /// <summary>Refused minutes are gone for good; "things look better" doesn't make the notice untrue.</summary>
     [Fact]
     public void Dropped_IsNotWithdrawn_WhenTheNextWindowIsSent()

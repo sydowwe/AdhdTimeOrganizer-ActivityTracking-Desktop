@@ -9,8 +9,13 @@ namespace AdhdTimeOrganizer.ActivityTracking.Desktop.Services;
 /// <param name="TodayOnThisPc">Today's recorded foreground time on this machine (<see cref="TodayTotal"/>).</param>
 /// <param name="LastResolved">The newest minute the server stored, with what it resolved to; null before the first, or from an old server.</param>
 /// <param name="Coverage">The mapping coverage behind the "map these apps" prompt; null unless drift nudges are on and it has been fetched.</param>
-/// <param name="OldestPendingUtc">When the oldest unsent window began; null with an empty outbox. Unlike <paramref name="LastSentUtc"/> it survives a restart.</param>
+/// <param name="OldestPendingUtc">When the oldest unsent window began, leaving out the held-back ones (<paramref name="HeldBackWindows"/>);
+/// null with an empty outbox. Unlike <paramref name="LastSentUtc"/> it survives a restart.</param>
 /// <param name="RejectedWindows">Windows the server refused and the tracker dropped since it started — each one a lost minute.</param>
+/// <param name="ExpiredWindows">Windows deleted unsent past the 30-day outbox retention since the tracker started — lost minutes too,
+/// counted with <paramref name="RejectedWindows"/> wherever "dropped" is said.</param>
+/// <param name="HeldBackWindows">Windows the server failed on repeatedly while others went (<see cref="SendRetryPolicy"/>): still
+/// pending and still tried, less often; in <paramref name="PendingWindows"/>, not in <paramref name="OldestPendingUtc"/>.</param>
 /// <param name="LastStatusCode">The last heartbeat's answer; null when it got none (offline). Says <i>why</i> a retry waits.</param>
 /// <param name="PollFailingSinceUtc">The first failure of the current run of failed poll-loop passes; null once a poll completes.</param>
 /// <param name="LastPollUtc">The last poll that completed, or when the loop started before its first; null before any start.</param>
@@ -31,7 +36,13 @@ public sealed record TrackerStatus(
     int? LastStatusCode = null,
     DateTime? PollFailingSinceUtc = null,
     DateTime? LastPollUtc = null,
-    TimeSpan UnrecordedFor = default);
+    TimeSpan UnrecordedFor = default,
+    int ExpiredWindows = 0,
+    int HeldBackWindows = 0)
+{
+    /// <summary>Lost minutes since start: refused by the server, or deleted unsent past the retention.</summary>
+    public int DroppedWindows => RejectedWindows + ExpiredWindows;
+}
 
 /// <summary>A minute the server stored and what it said about it.</summary>
 public sealed record ResolvedMinute(DateTime WindowStartUtc, HeartbeatResponse Response);
@@ -50,7 +61,6 @@ public sealed record ResolvedMinute(DateTime WindowStartUtc, HeartbeatResponse R
 /// </remarks>
 public sealed class ActivityTrackerService : IDisposable
 {
-    private static readonly TimeSpan SendInterval = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan OutboxRetention = TimeSpan.FromDays(30);
     private static readonly TimeSpan TrackerRulesRefreshInterval = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan CoverageRefreshInterval = TimeSpan.FromHours(1);
@@ -79,6 +89,12 @@ public sealed class ActivityTrackerService : IDisposable
     private readonly TrackerRules _trackerRules = new();      // filtered on the send loop only
     private readonly UnmappedReviewService _review;       // ticked on the send loop only
     private readonly PauseKeepAlive _keepAlive = new();   // send loop only
+    private readonly SendRetryPolicy _retry = new();      // send loop only; what others need is published below
+
+    // Published by the send loop after each pass, for the poll loop's wake and the tray's status.
+    private volatile bool _sendBackingOff;
+    private volatile DateTime[] _heldBack = [];
+    private bool _wokenOnPurpose; // set by RequestSend, taken by the send loop
     private readonly CaptureQueue? _captureQueue;
     private readonly CaptureDelivery? _captureDelivery;   // ticked on the send loop
 
@@ -274,8 +290,17 @@ public sealed class ActivityTrackerService : IDisposable
         _review.Forget();
     }
 
-    /// <summary>Wakes the send loop now instead of at its next interval — after signing in, for example.</summary>
+    /// <summary>
+    /// Wakes the send loop now instead of at its next interval — after signing in, for example — and starts its backoff
+    /// again (<see cref="SendRetryPolicy.Woken"/>). A server's <c>Retry-After</c> still holds for the outbox.
+    /// </summary>
     public void RequestSend()
+    {
+        Volatile.Write(ref _wokenOnPurpose, true);
+        Signal();
+    }
+
+    private void Signal()
     {
         try
         {
@@ -322,7 +347,8 @@ public sealed class ActivityTrackerService : IDisposable
 
     public TrackerStatus GetStatus()
     {
-        var pending = _outbox.Summary(); // disk read — kept outside the lock the poll loop takes
+        var heldBack = _heldBack;
+        var pending = _outbox.Summary(heldBack); // disk read — kept outside the lock the poll loop takes
         var today = _today.On(DateTime.UtcNow);
         var coverage = _config.DriftNudgesEnabled ? _coverage : null;
         var failingSince = Interlocked.Read(ref _pollFailingSinceTicks);
@@ -332,7 +358,8 @@ public sealed class ActivityTrackerService : IDisposable
                 today, _lastResolved, coverage, pending.OldestStartUtc, Volatile.Read(ref _rejectedWindows), _lastStatusCode,
                 failingSince == 0 ? null : new DateTime(failingSince, DateTimeKind.Utc),
                 lastPoll == 0 ? null : new DateTime(lastPoll, DateTimeKind.Utc),
-                TimeSpan.FromTicks(Interlocked.Read(ref _unrecordedTicks)));
+                TimeSpan.FromTicks(Interlocked.Read(ref _unrecordedTicks)),
+                _outbox.ExpiredWindows, heldBack.Length);
     }
 
     // ── Polling ──────────────────────────────────────────────────────────────
@@ -543,7 +570,9 @@ public sealed class ActivityTrackerService : IDisposable
                 window.WindowStart, window.Entries.Count, window.Entries.Sum(e => e.ActiveSeconds), window.Entries.Sum(e => e.SwitchCount ?? 0));
         }
 
-        if (closed.Count > 0) RequestSend();
+        // Sent at once while the server takes them (the tray's "now" wants the newest minute); a loop backing off from a
+        // failing server is not woken every minute — that would undo the backoff (SendRetryPolicy).
+        if (closed.Count > 0 && !_sendBackingOff) Signal();
     }
 
     private PollResult Observe(PollSession session)
@@ -793,7 +822,12 @@ public sealed class ActivityTrackerService : IDisposable
 
             Interlocked.Increment(ref _sendPassesFinished);
 
-            try { await _sendSignal.WaitAsync(SendInterval, ct); }
+            // 10 s while the server takes what it is sent, longer while nothing gets through (SendRetryPolicy).
+            try
+            {
+                await _sendSignal.WaitAsync(_retry.NextWait(DateTime.UtcNow), ct);
+                if (Interlocked.Exchange(ref _wokenOnPurpose, false)) _retry.Woken();
+            }
             catch (OperationCanceledException) { break; }
         }
 
@@ -801,8 +835,10 @@ public sealed class ActivityTrackerService : IDisposable
     }
 
     /// <summary>
-    /// Sends pending windows oldest first and stops at the first one that has to wait: if the server is
-    /// unreachable or the session is gone, the rest would fail the same way, each after its own timeout.
+    /// Sends pending windows oldest first. Which window goes next and when the pass ends is
+    /// <see cref="SendRetryPolicy"/>'s call: offline or signed out it ends at the first window, since the rest would fail
+    /// the same way, each after its own timeout; a window the server keeps failing on (a 5xx) is gone past and held back,
+    /// so it can't block the ones behind it.
     /// </summary>
     /// <remarks>
     /// Each window first loses the entries the user's server rules ignore (<see cref="TrackerRules"/>), with rules
@@ -812,27 +848,70 @@ public sealed class ActivityTrackerService : IDisposable
     /// </remarks>
     private async Task SendPendingAsync(CancellationToken ct)
     {
-        var pending = _outbox.Pending(DateTime.UtcNow, WindowsPerSendPass);
-        if (pending.Count == 0) return;
+        try
+        {
+            await SendPassAsync(ct);
+        }
+        finally
+        {
+            _sendBackingOff = _retry.IsBackingOff(DateTime.UtcNow);
+            _heldBack = _retry.HeldBack();
+        }
+    }
 
-        if (!await RefreshTrackerRulesAsync(ct)) return;
+    private async Task SendPassAsync(CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        if (!_retry.MaySend(now)) return; // the server's Retry-After isn't over
 
+        var pending = _outbox.Pending(now, WindowsPerSendPass, start => !_retry.IsDue(start, now));
+        if (pending.Count == 0)
+        {
+            _retry.NothingToSend();
+            return;
+        }
+
+        if (!await RefreshTrackerRulesAsync(ct))
+        {
+            _retry.CouldNotStart();
+            return;
+        }
+
+        var toSend = new List<(OutboxItem Item, ActivityWindow Window)>(pending.Count);
         foreach (var item in pending)
         {
-            var window = _trackerRules.Filter(item.Window);
-            if (window is null)
+            var filtered = _trackerRules.Filter(item.Window);
+            if (filtered is null)
             {
                 if (_outbox.Remove(item)) TakeBackUnstored(item.Window, null);
                 _log.Debug("Window {WindowStart}: every entry is ignored by a server rule — not sent", item.Window.WindowStart);
                 continue;
             }
+            toSend.Add((item, filtered));
+        }
+        if (toSend.Count == 0)
+        {
+            _retry.NothingToSend();
+            return;
+        }
 
+        var pass = _retry.BeginPass(toSend.Select(s => s.Item.Window.WindowStart).ToList(), now);
+        while (pass.Next() is { } index)
+        {
+            var (item, window) = toSend[index];
             var outcome = await _apiClient.SendActivityWindowAsync(window, ct);
             lock (_lock)
             {
                 _lastSendResult = outcome.Result;
                 _lastStatusCode = outcome.StatusCode;
             }
+
+            var start = item.Window.WindowStart;
+            if (pass.Answered(index, WindowAnswer.From(outcome), DateTime.UtcNow) == SendStep.TryNextFirst)
+                _log.Information(_retry.IsHeldBack(start)
+                        ? "Window {WindowStart} failed again ({StatusCode}) — held back, tried less often; the others go first"
+                        : "Window {WindowStart} failed ({StatusCode}) — trying the others first",
+                    start, outcome.StatusCode);
 
             switch (outcome.Result)
             {
@@ -861,9 +940,11 @@ public sealed class ActivityTrackerService : IDisposable
                     break;
 
                 default:
-                    return;
+                    break; // kept; the pass says whether the others go
             }
         }
+
+        _retry.EndPass(pass);
     }
 
     /// <summary>

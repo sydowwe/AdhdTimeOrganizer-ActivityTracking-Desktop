@@ -25,6 +25,7 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
 | `scripts/release-tag.ps1`, `scripts/release.ps1`, `.github/workflows/release.yml` | Bump `<Version>`, commit and tag; publish self-contained, check the files, `vpk pack` with release notes (and upload on a `v*` tag; a manual run is a dry run) — see "Releasing" |
 | `.github/workflows/ci.yml` | Tests and the Release build on every push to `main` and every pull request, read-only; `release.yml` runs it first |
 | `Services/ActivityTrackerService.cs` | Poll loop (foreground changes as they happen, plus a poll for the rest of the desktop), send loop (drains the outbox), lock/suspend/session-end handling |
+| `Services/SendRetryPolicy.cs` | **Pure** send-pass decisions: which window goes next, when a pass ends, which window is held back after repeated 5xx while others go, the loop's backoff and `Retry-After` |
 | `Services/PollSchedule.cs` | **Pure** when the next poll is due; taking one moves the schedule on *before* the poll runs, so a poll that throws waits its interval instead of spinning |
 | `Services/PollFailureLog.cs` | **Pure** what a failed poll writes to the log: the first failure in full, the same one again as a line every 10 min, a different one in full, one line on recovery |
 | `Services/ActivityRecorder.cs` | **Pure** minute accounting: measured elapsed time, split at minute boundaries, gap cap, switch counts, the hold-back that idle backdating retracts from |
@@ -33,7 +34,7 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
 | `Services/WindowTitleNormalizer.cs` | Strips counters, unsaved markers and app-name suffixes from titles |
 | `Services/OutboxStore.cs` | Finished windows as JSON files under `%LOCALAPPDATA%\…Desktop\outbox` until sent; a damaged one as `.json.bad` |
 | `Services/ApiClient.cs` | Login, 2FA, token refresh, sign-out (and its revoke on the server), heartbeat (and its answer), the server-rules and mapping-coverage downloads, the start ramp's Start now and Not this one; `Classify` decides retry vs. drop per status code |
-| `Services/RefreshPolicy.cs` | **Pure** refresh decisions: save / sign out / keep, whether an attempt left the token possibly rotated, how long to hold it back |
+| `Services/RefreshPolicy.cs` | **Pure** refresh decisions: save / sign out / keep, whether an attempt left the token possibly rotated, how long to hold it back, when to refresh ahead of expiry |
 | `Services/TodayTotal.cs` | Today's recorded foreground time on this PC, for the tray glance; saved to `today.json` |
 | `Services/PrivacyFilter.cs` | Recording-time privacy: local rules and private browser windows → keep, hide the title, or drop |
 | `Services/TrackerRules.cs` | Send-time privacy: the user's server rules (in memory) and the filter that drops entries an ignore rule wins |
@@ -234,9 +235,26 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
   `ConfigLimits` range — the same ranges the Settings form offers. A new config enum or number gets both. The file format
   stays what 1.2.1 reads: a new field is written only when it differs from its default (`WhenWritingDefault`), unless an
   older build ignoring it is harmless.
-- The send loop runs for the app's lifetime, independent of pausing, and stops a pass at the first
-  window that has to wait (offline, signed out, server rules not known yet). The poll loop stops when
-  tracking is paused.
+- The send loop runs for the app's lifetime, independent of pausing. The poll loop stops when tracking is paused.
+- **One bad window must not block the outbox** (review M3, `SendRetryPolicy`). Windows go oldest first. No answer
+  (offline, timeout, DNS), signed out, rules not known yet, a 401 the refresh couldn't cure, 403, 408, 409, 425 and 429
+  end the pass at once: the rest would wait the same way. A **5xx** is the window's own failure: the pass tries the
+  newest window next (the probe) — stored, the server works and the pass walks on past the failing one; failing too,
+  it ends. Three failures in a row end it as well. A window that failed 3 times **with another window stored between
+  each failure** is held back — skipped for 2 min, doubling to an hour, then tried again. Never dropped: it stays in the
+  outbox and under the 30-day retention, and is left out of the stall notice's "oldest" (the others are arriving), not
+  out of the count. Only a stored *window* is evidence: a heartbeat route failing while the rules download works holds
+  nothing back. A 403 is never stepped over (the account lacks the permission, for every window). The counts are in
+  memory; a restart costs three failures. Order doesn't matter downstream: drift, ramp, block-end and chime skip a
+  minute older than one already seen (and any older than `FreshFor`), the tray's "now" keeps the newest, and today's
+  total settles per window.
+- **The loop backs off when nothing gets through**: 10 s, doubling to 5 min; back to 10 s on the first window stored or
+  refused, on an empty pass, and on `RequestSend()`. A new minute closing wakes the loop only while it isn't backing off
+  — it used to wake it every minute, which would undo the backoff. A `Retry-After` (429, 503) holds the outbox for as
+  long as it says, up to an hour, and a `RequestSend()` doesn't cut it short.
+- **Lost minutes are counted, both kinds**: refused by the server (`RejectedWindows`) and deleted unsent past the 30-day
+  retention (`OutboxStore.ExpiredWindows`, once a log line only). The tray's "dropped", the upload notice's batch and
+  "Copy diagnostics" count both; the notice says which it was.
 - **Today's total (`TodayTotal`) counts a window when it is queued**, so unsent time is in it, and takes back
   what never got stored (entries a server rule drops, a window the server refuses) only once the outbox reports the window settled (`OutboxStore.Remove` returns true): a
   window rewritten in flight goes again as a whole, and subtracting on both sends would count its drops twice.
@@ -256,6 +274,12 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
   only, never saved — and one more logout. 10 s for all of it, no retry; a 404 is a server from before the route. A changed
   server URL in Settings revokes against the old URL. When the server itself refused the token nothing is sent
   (`EndSession`). The tray never waits for it.
+- **The access token is refreshed a minute before it runs out** (`RefreshPolicy.RefreshAhead`), inside the same gate and
+  rules — every expiry used to cost a 401 first (80 in three days). The lifetime is `exp` − `iat` from the token's
+  payload, read without a signature check and measured from its arrival on this PC's wall clock, so a PC clock minutes
+  off the server's doesn't refresh on every request, and a sleep past the expiry refreshes before the first request. An
+  unreadable token, or one living under 2 min, is refreshed on a 401 as before; a refresh ahead that fails sends with the
+  token held. Nothing else in the payload is read: it holds the account's email.
 - **A refresh whose answer may have been lost is not sent again for 6 s** (`RefreshPolicy.ReplayDelay`). That
   covers a refresh that failed after it was sent, a timeout, a 409, a 5xx or a 2xx without both tokens; a
   request that never left (DNS, connect, TLS) can go again at once. The server rotates on every refresh. For a

@@ -125,6 +125,54 @@ public sealed class SendLoopTests : IDisposable
         Assert.Equal(1, waiting.RejectedWindows);
     }
 
+    /// <summary>
+    /// Review M3: a window the server fails on every time (a 500 from a bug in it) used to hold every window behind it. Now
+    /// the good one goes past it in the same pass; the bad one stays queued and still counts in today's total, goes once the
+    /// server takes it, and is counted once — and, older than the minute already shown, does not replace the tray's "now".
+    /// </summary>
+    [Fact]
+    public async Task APoisonWindow_DoesNotBlockTheOnesBehindIt_AndTodaysTotalCountsEachOnce()
+    {
+        var poison = _windowStart.AddMinutes(-2);
+        var good = _windowStart.AddMinutes(-1);
+        _server.HeartbeatStatusFor = body => body.Contains("\"poison\"") ? HttpStatusCode.InternalServerError : HttpStatusCode.OK;
+        QueueAt(poison, ("poison", 30));
+        QueueAt(good, ("code", 40));
+
+        using var tracker = Start();
+        var status = await WaitFor(tracker, s => s.PendingWindows == 1 && s.LastResolved is not null);
+
+        Assert.Equal(good, status.LastResolved!.WindowStartUtc);
+        Assert.Equal(TimeSpan.FromSeconds(70), status.TodayOnThisPc); // the poison minute is queued, so it counts
+        Assert.Equal(poison, status.OldestPendingUtc);
+
+        _server.HeartbeatStatusFor = null; // the server is fixed
+        tracker.RequestSend();
+        status = await WaitFor(tracker, s => s.PendingWindows == 0);
+
+        Assert.Equal(TimeSpan.FromSeconds(70), status.TodayOnThisPc);
+        Assert.Equal(good, status.LastResolved!.WindowStartUtc);
+        var sent = _server.HeartbeatsSoFar();
+        Assert.Single(sent, b => b.Contains("\"code\""));
+        Assert.True(sent.Count(b => b.Contains("\"poison\"")) >= 2);
+        Assert.Equal(0, status.DroppedWindows);
+    }
+
+    /// <summary>Review M3: a window deleted unsent past the retention is a lost minute too, and the "dropped" figure says so.</summary>
+    [Fact]
+    public async Task AWindowPastTheRetention_IsCountedAsDropped()
+    {
+        QueueAt(DateTime.UtcNow.AddDays(-31), ("code", 40));
+
+        using var tracker = Start();
+        var status = await WaitFor(tracker, s => s.ExpiredWindows == 1);
+
+        Assert.Equal(0, status.PendingWindows);
+        Assert.Equal(0, status.RejectedWindows);
+        Assert.Equal(1, status.DroppedWindows);
+        Assert.Empty(_server.HeartbeatsSoFar());
+    }
+
     /// <summary>A server from before the answer: the window is sent and counted, there is just nothing to resolve it by.</summary>
     [Fact]
     public async Task AnOldServersBareCount_SendsTheWindow_WithoutAnAnswer()
@@ -250,11 +298,13 @@ public sealed class SendLoopTests : IDisposable
     // ---- helpers ---------------------------------------------------------
 
     /// <summary>What the poll loop does with a finished window: to the outbox, and into today's total.</summary>
-    private void Queue(params (string Process, int ActiveSeconds)[] entries)
+    private void Queue(params (string Process, int ActiveSeconds)[] entries) => QueueAt(_windowStart, entries);
+
+    private void QueueAt(DateTime windowStart, params (string Process, int ActiveSeconds)[] entries)
     {
         var window = new ActivityWindow
         {
-            WindowStart = _windowStart,
+            WindowStart = windowStart,
             Entries = entries.Select(e => new ActivityEntry
             {
                 ProcessName = e.Process,
@@ -383,6 +433,9 @@ public sealed class SendLoopTests : IDisposable
         private int _coverageRequests;
 
         public HttpStatusCode HeartbeatStatus { get; set; } = HttpStatusCode.OK;
+
+        /// <summary>A heartbeat's status by its body, over <see cref="HeartbeatStatus"/> — a server that fails on one window's content.</summary>
+        public Func<string, HttpStatusCode>? HeartbeatStatusFor { get; set; }
         public string HeartbeatBody { get; set; } = Answer;
         public bool HasCoverageRoute { get; set; } = true;
         public List<string> Heartbeats { get; } = [];
@@ -415,7 +468,7 @@ public sealed class SendLoopTests : IDisposable
                 case "/api/tracker/desktop/heartbeat":
                     var body = await request.Content!.ReadAsStringAsync(ct);
                     lock (Heartbeats) Heartbeats.Add(body);
-                    return Json(HeartbeatBody, HeartbeatStatus);
+                    return Json(HeartbeatBody, HeartbeatStatusFor?.Invoke(body) ?? HeartbeatStatus);
 
                 case "/api/tracker/capture":
                     Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);

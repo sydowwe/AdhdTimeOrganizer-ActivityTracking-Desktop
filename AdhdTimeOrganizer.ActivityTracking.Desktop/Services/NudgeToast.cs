@@ -249,8 +249,12 @@ internal static class NudgeToast
                     null => "Check the connection; the log folder says what the server answered.",
                     var code => $"The server answered {code}; the log folder says more."
                 }),
-            _ => ($"{FormatLength(TimeSpan.FromMinutes(upload.Dropped))} of tracked time was refused",
-                "The server turned those minutes down and they are gone. A tracker older than the server is the usual cause: update it.")
+            _ when upload.Expired == 0 => ($"{FormatLength(TimeSpan.FromMinutes(upload.Dropped))} of tracked time was refused",
+                "The server turned those minutes down and they are gone. A tracker older than the server is the usual cause: update it."),
+            _ when upload.Expired >= upload.Dropped => ($"{FormatLength(TimeSpan.FromMinutes(upload.Dropped))} of tracked time was deleted unsent",
+                "Those minutes waited 30 days on this PC without reaching the server, and are gone. The log folder says what the server answered."),
+            _ => ($"{FormatLength(TimeSpan.FromMinutes(upload.Dropped))} of tracked time was lost",
+                "The server refused some of those minutes, and the rest waited 30 days on this PC without reaching it. The log folder says more.")
         };
     }
 

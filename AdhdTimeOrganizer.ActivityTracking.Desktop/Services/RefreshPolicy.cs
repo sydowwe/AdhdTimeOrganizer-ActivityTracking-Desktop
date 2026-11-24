@@ -43,6 +43,8 @@ internal enum RefreshDecision
 /// </summary>
 /// <remarks>
 /// <para>Only the server refusing the token (400/401/403) ends the session. Offline, a throttle or a 5xx keeps it.</para>
+/// <para>The access token is refreshed <see cref="RefreshAhead"/> before it runs out (<see cref="RefreshDueAt"/>), inside the
+/// same gate and under the same rules; an unreadable token is refreshed on a 401.</para>
 /// <para>The server rotates the refresh token on every call. For a token client it exchanges a replay of the rotated
 /// token whose successor nobody used again — a lost answer, not theft — but only once the rotation is more than 5 s
 /// old. Inside those 5 s it answers 409 ("rotated moments ago, try again shortly"); a server from before 409 answers
@@ -78,4 +80,49 @@ internal static class RefreshPolicy
     /// <summary>How long to hold a send back, given how long ago an attempt left the token uncertain (null: never).</summary>
     public static TimeSpan WaitBeforeSending(TimeSpan? sinceUncertain) =>
         sinceUncertain is { } since && since < ReplayDelay ? ReplayDelay - since : TimeSpan.Zero;
+
+    /// <summary>How long before the access token runs out it is refreshed: every expiry used to cost a 401 first.</summary>
+    internal static readonly TimeSpan RefreshAhead = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// The access token's lifetime, <c>exp</c> less <c>iat</c>, read from its payload without checking the signature — it is
+    /// our own server's token, and a wrong figure only moves a refresh. Null when it can't be read: then the token is
+    /// refreshed on a 401, as before. Nothing else in the payload is read (it holds the account's email).
+    /// </summary>
+    /// <remarks>
+    /// The lifetime, not <c>exp</c> itself: this PC's clock may be minutes off the server's, and a clock running ahead would
+    /// refresh on every request. The lifetime is measured from when the token arrived, on this PC's clock
+    /// (<see cref="RefreshDueAt"/>).
+    /// </remarks>
+    public static TimeSpan? LifetimeOf(string? accessToken)
+    {
+        var parts = accessToken?.Split('.');
+        if (parts is not { Length: 3 }) return null;
+
+        try
+        {
+            var payload = parts[1].Replace('-', '+').Replace('_', '/');
+            payload = payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '=');
+            using var json = System.Text.Json.JsonDocument.Parse(Convert.FromBase64String(payload));
+            if (json.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object
+                || !json.RootElement.TryGetProperty("iat", out var iat) || !iat.TryGetInt64(out var issued)
+                || !json.RootElement.TryGetProperty("exp", out var exp) || !exp.TryGetInt64(out var expires))
+                return null;
+
+            var lifetime = TimeSpan.FromSeconds(expires - issued);
+            return lifetime > TimeSpan.Zero ? lifetime : null;
+        }
+        catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException or ArgumentException or OverflowException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// When a token that arrived at <paramref name="receivedUtc"/> is due for a refresh: <see cref="RefreshAhead"/> before its
+    /// lifetime runs out. Null — refresh on a 401 only — when the lifetime is unknown, or too short to refresh ahead of
+    /// (twice <see cref="RefreshAhead"/>): every request would refresh.
+    /// </summary>
+    public static DateTimeOffset? RefreshDueAt(DateTimeOffset receivedUtc, TimeSpan? lifetime) =>
+        lifetime is { } l && l > RefreshAhead * 2 ? receivedUtc + l - RefreshAhead : null;
 }

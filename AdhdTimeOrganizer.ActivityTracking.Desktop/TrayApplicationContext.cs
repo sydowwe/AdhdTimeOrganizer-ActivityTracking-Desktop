@@ -312,7 +312,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         _nudges.OnUploadStatus(nowUtc, new UploadSnapshot(
             hasSession, status.PausedUntilUtc is { } pausedUntil && pausedUntil > nowUtc,
             status.PendingWindows, status.OldestPendingUtc, status.RejectedWindows,
-            status.LastSendResult == SendResult.RetryLater ? status.LastStatusCode : null));
+            status.LastSendResult == SendResult.RetryLater ? status.LastStatusCode : null, status.ExpiredWindows));
         // "Tracking has been paused for 4 h": from here, because the poll loop is stopped while paused.
         _nudges.OnPauseStatus(nowUtc, PauseSnapshotNow());
         // Is recording itself working? From here too, with the idle time read here: the poll loop's health is the question.
@@ -559,8 +559,8 @@ public sealed class TrayApplicationContext : ApplicationContext
         // One file per finished minute; the one just written is normally sent within seconds.
         var queued = status.PendingWindows > 1 ? $" · {status.PendingWindows} min unsent" : "";
 
-        // Minutes the server refused: gone for good, and the one stall that never shows as "offline".
-        var dropped = status.RejectedWindows > 0 ? $" · {status.RejectedWindows} min dropped" : "";
+        // Minutes the server refused or the outbox deleted unsent after 30 days: gone for good, and never shown as "offline".
+        var dropped = status.DroppedWindows > 0 ? $" · {status.DroppedWindows} min dropped" : "";
 
         var connection = !hasSession ? " · signed out"
             : status.LastSendResult == SendResult.RetryLater && status.PendingWindows > 0 ? $" · {UploadHealthPolicy.WhyWaiting(status.LastStatusCode)}"

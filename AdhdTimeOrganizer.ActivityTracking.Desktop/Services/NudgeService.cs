@@ -255,7 +255,8 @@ public sealed class NudgeService : IDisposable
 
     /// <summary>
     /// One minute the server stored, with what it resolved to and, from a server that says, the plan around it — from the
-    /// send loop, oldest first. A backlog minute is ignored by the policies: it says nothing about now.
+    /// send loop, oldest first but for a window it went past after a server error (<see cref="SendRetryPolicy"/>). A backlog
+    /// minute is ignored by the policies: it says nothing about now; so is one older than a minute already seen.
     /// </summary>
     public void OnMinuteResolved(DateTime nowUtc, MinuteVerdict minute, PlanView? plan = null)
     {
