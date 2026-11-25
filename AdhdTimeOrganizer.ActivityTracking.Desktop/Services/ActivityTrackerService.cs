@@ -627,6 +627,9 @@ public sealed class ActivityTrackerService : IDisposable
 
         foreach (var bg in backgroundWindows)
         {
+            // Settings left open on the other monitor is no more a window the user went to than one in front.
+            if (bg.Pid == OwnPid) continue;
+
             var sample = ToSample(bg.Process, bg.WindowTitle);
             if (sample is null || !trackedKeys.Add(ScreenState.ProcessKey(sample))) continue;
 
@@ -685,12 +688,18 @@ public sealed class ActivityTrackerService : IDisposable
         isForegroundPlayingSound && idleSeconds < maxPassiveIdleMinutes * 60;
 
     /// <summary>
-    /// The window in front as the tracker credits it: the capture box stands for the window it gives focus back to
-    /// (<see cref="CaptureFocus"/>), so parking a thought is neither a switch nor time of its own. The box is a tool window,
-    /// so it never shows up among the background windows either.
+    /// The window in front as the tracker credits it: the capture box stands for the window it gives focus back to, and the
+    /// tracker's other windows (the tray's menu, Settings, Privacy, sign-in) for the newest real window of another process
+    /// before them (<see cref="CaptureFocus.StandIn"/>), so neither is a switch nor time of its own. The box is a tool window,
+    /// so it never shows up among the background windows; the others are skipped there (<see cref="OwnPid"/>).
     /// </summary>
     private static nint ForegroundAsCredited() =>
-        CaptureFocus.StandIn(Win32.GetForegroundWindow(), CaptureBoxHandles.Box, CaptureBoxHandles.ReturnTo);
+        CaptureFocus.StandIn(Win32.GetForegroundWindow(), CaptureBoxHandles.Box, CaptureBoxHandles.ReturnTo,
+            isOwn: hWnd => Win32.GetWindowProcessId(hWnd) == OwnPid,
+            before: () => CaptureFocus.PickReturnTarget(ForegroundEvents.RecentForeignForegrounds(), Win32.IsRealWindow));
+
+    /// <summary>This process: its windows are the tracker's own, never recorded (review L16).</summary>
+    private static readonly int OwnPid = Environment.ProcessId;
 
     private ActivitySample? CaptureWindow(nint hWnd, out int pid, out ProcessInfo? process)
     {

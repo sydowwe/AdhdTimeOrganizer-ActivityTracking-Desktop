@@ -604,7 +604,13 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
   never one of `MonitorHelper`'s background windows). Before it can come to the front it publishes itself and the window it
   returns to in `CaptureBoxHandles`, and the poll loop credits that window instead (`ForegroundAsCredited` →
   `CaptureFocus.StandIn`): parking a thought is neither a switch nor time of its own. With nowhere to return to it credits
-  nothing in front, like the tray's own menu.
+  nothing in front.
+- **No window of the tracker's own is recorded** (review L16, seen on the PC 2026-11-24: the tray's menu and Settings were
+  credited to `AdhdTimeOrganizer`, 41 s and 14 switches in one minute). In front, the menu, Settings, Privacy and the sign-in
+  form stand for the newest real window of another process before them (`ForegroundEvents.RecentForeignForegrounds`, the same
+  pick as a tray click's capture box), so a look at the menu is neither a switch nor time of its own; with none, nothing is
+  in front. Behind, they are skipped among the background windows. The taskbar click that opens the menu is still the
+  taskbar's own foreground change.
 - **Focus.** The return target is the foreground at the hotkey or toast press, else the newest of the last four other
   processes' foreground windows that is still a real window (`ForegroundEvents.RecentForeignForegrounds`, filled by the
   WinEvent hook — a tray click's own foreground is the taskbar and then the menu; empty while paused). Windows lets a

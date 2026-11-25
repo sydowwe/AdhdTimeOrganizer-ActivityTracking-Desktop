@@ -92,13 +92,36 @@ public class CaptureFocusTests
     [Fact]
     public void WhileTheBoxIsInFront_TheTrackerSeesTheWindowItReturnsTo()
     {
-        nint box = 10, editor = 3, other = 7;
+        nint box = 10, editor = 3, other = 7, browser = 4;
 
-        Assert.Equal(editor, CaptureFocus.StandIn(box, box, editor));
-        Assert.Equal(nint.Zero, CaptureFocus.StandIn(box, box, nint.Zero)); // nothing recorded in front, as for the tray menu
-        Assert.Equal(other, CaptureFocus.StandIn(other, box, editor));      // the box open, but the user went elsewhere
-        Assert.Equal(other, CaptureFocus.StandIn(other, nint.Zero, nint.Zero));
+        Assert.Equal(editor, StandIn(box, box, editor));
+        Assert.Equal(nint.Zero, StandIn(box, box, nint.Zero)); // nothing recorded in front
+        Assert.Equal(other, StandIn(other, box, editor));      // the box open, but the user went elsewhere
+        Assert.Equal(other, StandIn(other, nint.Zero, nint.Zero));
+
+        // The box is one of the tracker's own windows, but it stands for its own return target, not for the window before it.
+        Assert.Equal(editor, CaptureFocus.StandIn(box, box, editor, _ => true, () => browser));
     }
+
+    /// <summary>Review L16: the tray's menu and Settings were credited to the tracker itself, 41 s and 14 switches in a minute.</summary>
+    [Fact]
+    public void WhileAnotherOwnWindowIsInFront_TheTrackerSeesTheWindowBeforeIt()
+    {
+        nint menu = 20, settings = 21, editor = 3;
+        var asked = 0;
+
+        Assert.Equal(editor, CaptureFocus.StandIn(menu, nint.Zero, nint.Zero, h => h is 20 or 21, () => { asked++; return editor; }));
+        Assert.Equal(editor, CaptureFocus.StandIn(settings, nint.Zero, nint.Zero, h => h is 20 or 21, () => editor));
+        Assert.Equal(nint.Zero, CaptureFocus.StandIn(menu, nint.Zero, nint.Zero, _ => true, () => nint.Zero)); // nothing before it
+
+        // Another app's window is itself, and the window before is not even looked for.
+        Assert.Equal(editor, CaptureFocus.StandIn(editor, nint.Zero, nint.Zero, h => h is 20 or 21, () => { asked++; return menu; }));
+        Assert.Equal(nint.Zero, CaptureFocus.StandIn(nint.Zero, nint.Zero, nint.Zero, _ => true, () => { asked++; return editor; }));
+        Assert.Equal(1, asked);
+    }
+
+    private static nint StandIn(nint foreground, nint box, nint returnTarget) =>
+        CaptureFocus.StandIn(foreground, box, returnTarget, _ => false, () => nint.Zero);
 
     // ---- the plan line --------------------------------------------------------
 
