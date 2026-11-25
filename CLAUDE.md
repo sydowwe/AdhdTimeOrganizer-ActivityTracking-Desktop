@@ -17,6 +17,7 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
 | `Services/SessionStartup.cs` | The tray's start-up order: start tracking, the config notice, restore the session, the sign-in form if none |
 | `TrayIcons.cs`, `Services/TrayIconState.cs` | The three tray icons — normal, paused (greyed, pause bars), attention (amber dot: signed out or a poll error) — drawn once from the embedded icon and disposed on exit; and the **pure** choice between them |
 | `LoginForm.cs`, `SettingsForm.cs`, `PrivacyForm.cs` | Sign-in (the browser by default; password + 2FA behind "Use a password instead"); settings editor; the user's ignore / hide-title rules and private-window handling |
+| `OpenDialog.cs` | The one tray dialog open at a time: the same one comes to the front, another (or Exit) closes it first — see "Forms" |
 | `AppName.cs`, `FormAccessibility.cs`, `ThemedTabControl.cs`, `HotkeyBox.cs` | The one display name; what the forms share for a screen reader, the keyboard and dark mode; Settings' tab control, which paints itself in dark mode; Settings' hotkey box, which records a press — see "Forms" |
 | `Services/BrowserSignIn.cs` | **Pure** browser sign-in: PKCE (S256), state, the `/connect/tracker` URL, and whether a request reaching the listener is our redirect |
 | `Services/LoopbackRedirectListener.cs`, `Services/BrowserSignInFlow.cs` | The loopback listener (`TcpListener` on `127.0.0.1`, free port, one redirect, the handler testable on a stream) and the run: listen → open the browser → wait → exchange |
@@ -649,6 +650,15 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
   (use `ThemedTabControl`, which paints itself in dark mode), a `DropDownList` combo, a tab page's visual-style body and a
   `DataGridView`'s headers, gridlines and scroll bars (`FormAccessibility.FollowColorMode`; the scroll bars take
   `DarkMode_Explorer` through `Win32.UseDarkExplorerTheme`). High contrast is always left to Windows.
+- **One tray dialog at a time** (`OpenDialog`, review L12). Sign-in, Settings and Privacy are modal, but the tray's menu is
+  not a window a modal dialog disables: a second Settings opened over the first (each saves all its values, so OK on the
+  older one would undo the newer one's change), a second sign-in form started a second browser sign-in, and Exit closed the app
+  under an open one. While one is open (owner's rule, 2026-11-24): asking for **the same** one — from the menu, a
+  double-click or a toast's Sign in — brings it, or the dialog it opened (Settings' Privacy), to the front; asking for
+  **another**, or Sign out, Exit or Restart to update, closes the open one as cancelled (unsaved changes go) and does what
+  was asked once its `ShowDialog` has returned, posted to the UI thread — never inside the closing dialog's modal loop. A
+  new tray dialog gets a `TrayDialog` kind and goes through `DeferToOpenDialog` and `_dialog.Show`, never a bare
+  `ShowDialog`.
 - **Forms can't be unit-tested for looks**: the owner checks each changed form at 100 % and 150 % and in dark mode before
   it is committed.
 

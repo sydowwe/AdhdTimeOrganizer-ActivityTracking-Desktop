@@ -56,6 +56,9 @@ public sealed class TrayApplicationContext : ApplicationContext
     private HotkeyRegistration _hotkeyState;
     private CaptureForm? _captureForm;
 
+    /// <summary>Sign-in, Settings or Privacy, whichever is open: never two, and no Exit under one (review L12).</summary>
+    private readonly OpenDialog _dialog;
+
     private bool _isInitializing = true;
 
     // The mapping prompt is a balloon once, right after drift nudges are turned on — not on every start while they
@@ -89,6 +92,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         _tracker = new ActivityTrackerService(config, _apiClient, _nudges);
         var ui = new WindowsFormsSynchronizationContext();
         _apiClient.SignedIn += () => ui.Post(_ => OnSignedIn(), null);
+        _dialog = new OpenDialog(then => ui.Post(_ => then(), null));
 
         // On this, the UI, thread: WM_HOTKEY comes through its message loop (see GlobalHotkey).
         _hotkey = new GlobalHotkey();
@@ -275,13 +279,23 @@ public sealed class TrayApplicationContext : ApplicationContext
 
     private void ShowLogin()
     {
+        if (DeferToOpenDialog(TrayDialog.SignIn, ShowLogin)) return;
+
         _config.Save();
         using var loginForm = new LoginForm(_apiClient, _config);
         // Tracking starts on ApiClient.SignedIn (OnSignedIn), not on the form's answer: a password login or a code exchange
         // still in flight when the form is closed may succeed afterwards, and the form has already said "cancelled".
-        loginForm.ShowDialog();
+        _dialog.Show(TrayDialog.SignIn, loginForm, form => form.ShowDialog());
         RefreshStatus();
     }
+
+    /// <summary>
+    /// True when a dialog is open and the caller must stop: the same one (<paramref name="kind"/>) is now in front, or another
+    /// is closing and <paramref name="then"/> runs once it has; null <paramref name="kind"/> for Sign out and Exit
+    /// (<see cref="OpenDialog"/>).
+    /// </summary>
+    private bool DeferToOpenDialog(TrayDialog? kind, Action then) =>
+        _dialog.Defer(kind, then, form => Native.Win32.BringToFront(form.Handle));
 
     /// <summary>A sign-in saved a session — from the form, or after it closed. On the UI thread.</summary>
     private void OnSignedIn()
@@ -634,8 +648,10 @@ public sealed class TrayApplicationContext : ApplicationContext
 
     private void OnPrivacy(object? sender, EventArgs e)
     {
+        if (DeferToOpenDialog(TrayDialog.Privacy, () => OnPrivacy(sender, e))) return;
+
         using var privacyForm = new PrivacyForm(_config);
-        if (privacyForm.ShowDialog() == DialogResult.OK)
+        if (_dialog.Show(TrayDialog.Privacy, privacyForm, form => form.ShowDialog()) == DialogResult.OK)
             _config.Save(); // the poll loop reads the rules live, so they apply from its next poll
     }
 
@@ -731,6 +747,8 @@ public sealed class TrayApplicationContext : ApplicationContext
 
     private void OnSettings(object? sender, EventArgs e)
     {
+        if (DeferToOpenDialog(TrayDialog.Settings, () => OnSettings(sender, e))) return;
+
         var previousUrl = _config.ApiBaseUrl;
         var previousPollInterval = _config.PollIntervalMs;
         var hadDriftNudges = _config.DriftNudgesEnabled;
@@ -739,7 +757,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         using var settingsForm = new SettingsForm(_config, ChimeChoices.Candidates(
                 _tracker.GetTodayTop(SettingsChimeLines), _nudges.GetChimeDistractions(), _config.TimeChimeChoices),
             loadActivities: _apiClient.FetchActivitiesAsync);
-        if (settingsForm.ShowDialog() != DialogResult.OK) return;
+        if (_dialog.Show(TrayDialog.Settings, settingsForm, form => form.ShowDialog()) != DialogResult.OK) return;
 
         _config.Save();
 
@@ -807,6 +825,10 @@ public sealed class TrayApplicationContext : ApplicationContext
 
     private void OnSignInOut(object? sender, EventArgs e)
     {
+        // Not under an open Settings, which would show the sign-in form only after it closed: it closes first. "Sign in…"
+        // with the sign-in form already open brings that to the front.
+        if (DeferToOpenDialog(_apiClient.HasSession ? null : TrayDialog.SignIn, () => OnSignInOut(sender, e))) return;
+
         if (!_apiClient.HasSession)
         {
             ShowLogin();
@@ -826,11 +848,25 @@ public sealed class TrayApplicationContext : ApplicationContext
     /// </summary>
     private void OnRestartToUpdate(object? sender, EventArgs e)
     {
+        // The updater starts only once an open dialog has closed: it waits for this process, which then exits at once.
+        if (DeferToOpenDialog(null, () => OnRestartToUpdate(sender, e))) return;
+
         if (_updates.PrepareRestart())
-            OnExit(sender, e);
+            ExitNow();
     }
 
+    /// <summary>
+    /// Never under an open dialog: its <c>ShowDialog</c> would return into a tray already torn down. The dialog closes as
+    /// cancelled first, then the tracker exits (review L12).
+    /// </summary>
     private void OnExit(object? sender, EventArgs e)
+    {
+        if (DeferToOpenDialog(null, () => OnExit(sender, e))) return;
+
+        ExitNow();
+    }
+
+    private void ExitNow()
     {
         _statusTimer.Stop();
         _captureForm?.ParkAndClose(); // before the tracker goes: a typed thought is parked, not lost to the exit
