@@ -6,7 +6,7 @@ The Windows tray tracker that records which windows the user has in front of the
 
 The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
 `AdhdTimeOrganizer.Tracking/`, start with its `docs/summary.md`). Ideas for what to build next are in
-`../AdhdTimeOrganizer/review/ideas.md`.
+`../AdhdTimeOrganizer/review/desktop-tracker-ideas.md`.
 
 ## Layout
 
