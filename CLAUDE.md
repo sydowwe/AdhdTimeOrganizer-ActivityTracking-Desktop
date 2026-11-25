@@ -646,8 +646,9 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
   `FormAccessibility.ErrorColor`.
 - **Dark mode follows Windows**, read once at start (`Application.SetColorMode(SystemColorMode.System)` in `Program.cs`);
   a change shows from the next start. Windows still draws some controls light (seen on .NET 10.0.103): a tab control
-  (use `ThemedTabControl`, which paints itself in dark mode), a `DropDownList` combo and a tab page's visual-style body
-  (`FormAccessibility.FollowColorMode`). High contrast is always left to Windows.
+  (use `ThemedTabControl`, which paints itself in dark mode), a `DropDownList` combo, a tab page's visual-style body and a
+  `DataGridView`'s headers, gridlines and scroll bars (`FormAccessibility.FollowColorMode`; the scroll bars take
+  `DarkMode_Explorer` through `Win32.UseDarkExplorerTheme`). High contrast is always left to Windows.
 - **Forms can't be unit-tested for looks**: the owner checks each changed form at 100 % and 150 % and in dark mode before
   it is committed.
 

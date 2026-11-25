@@ -137,6 +137,7 @@ public sealed class PrivacyForm : Form
             EditMode = DataGridViewEditMode.EditOnEnter
         };
         _rulesGrid.Columns.AddRange(_actionColumn, _processColumn, _processMatchColumn, _titleColumn, _titleMatchColumn);
+        FormAccessibility.FollowColorMode(_rulesGrid);
         _rulesGrid.DefaultValuesNeeded += OnDefaultValuesNeeded;
         foreach (var rule in config.LocalRules)
             _rulesGrid.Rows.Add(ToRow(rule));

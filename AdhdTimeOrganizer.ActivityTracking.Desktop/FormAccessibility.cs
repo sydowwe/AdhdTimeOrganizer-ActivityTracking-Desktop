@@ -50,6 +50,39 @@ internal static class FormAccessibility
     /// </summary>
     public static void FollowColorMode(TabPage page) => page.UseVisualStyleBackColor = !Dark;
 
+    /// <summary>
+    /// A grid that follows dark mode. .NET 10 colours its cells but leaves the rest to the light theme: the headers' visual
+    /// style (the selected column's header turning light blue), the row-header strip and the corner cell, white gridlines and
+    /// the scroll bars (seen on the PC 2026-11-24, prompt 21). In dark mode the headers are painted in the form's colours, the
+    /// lines are muted, and the scroll bars take Explorer's dark theme; light mode and high contrast stay as Windows draws them.
+    /// </summary>
+    public static void FollowColorMode(DataGridView grid)
+    {
+        if (!Dark) return;
+
+        var header = Blend(SystemColors.Control, SystemColors.ControlText, 0.08);
+        grid.EnableHeadersVisualStyles = false;
+        grid.BackgroundColor = SystemColors.Control;
+        grid.GridColor = Blend(SystemColors.Window, SystemColors.ControlText, 0.2);
+        grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
+        grid.RowHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
+        foreach (var style in new[] { grid.ColumnHeadersDefaultCellStyle, grid.RowHeadersDefaultCellStyle })
+        {
+            style.BackColor = header;
+            style.ForeColor = SystemColors.ControlText;
+            // A header is not selected content: no light-blue column header, no highlighted strip beside the current row.
+            style.SelectionBackColor = header;
+            style.SelectionForeColor = SystemColors.ControlText;
+        }
+
+        // The grid's own scroll bars, made in its constructor; their windows come later, and again after a handle is recreated.
+        foreach (var bar in grid.Controls.OfType<ScrollBar>())
+        {
+            bar.HandleCreated += (_, _) => Native.Win32.UseDarkExplorerTheme(bar.Handle);
+            if (bar.IsHandleCreated) Native.Win32.UseDarkExplorerTheme(bar.Handle);
+        }
+    }
+
     /// <summary>A colour <paramref name="amount"/> of the way from <paramref name="from"/> to <paramref name="to"/>.</summary>
     public static Color Blend(Color from, Color to, double amount) => Color.FromArgb(
         (int)(from.R + (to.R - from.R) * amount),

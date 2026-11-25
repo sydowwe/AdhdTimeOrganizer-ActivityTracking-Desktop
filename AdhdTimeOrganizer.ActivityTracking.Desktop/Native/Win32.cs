@@ -117,6 +117,16 @@ internal static partial class Win32
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool IsWindow(nint hWnd);
 
+    /// <summary>An HRESULT: 0 on success. A null name leaves that part of the theme as it was.</summary>
+    [LibraryImport("uxtheme.dll", StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial int SetWindowTheme(nint hWnd, string? pszSubAppName, string? pszSubIdList);
+
+    /// <summary>
+    /// Draws a window's common controls — a scroll bar — as Explorer does in dark mode. .NET 10's dark mode leaves a grid's
+    /// own scroll bars light (seen on the PC 2026-11-24, prompt 21). True when Windows took it.
+    /// </summary>
+    internal static bool UseDarkExplorerTheme(nint hWnd) => hWnd != nint.Zero && SetWindowTheme(hWnd, "DarkMode_Explorer", null) == 0;
+
     // ── Constants ────────────────────────────────────────────────────────────
 
     internal const int WM_HOTKEY = 0x0312;

@@ -45,6 +45,16 @@ public class NativeSmokeTests
         Assert.NotNull(audio);
     }
 
+    /// <summary>The Privacy grid's scroll bars in dark mode; a wrong signature would leave them light without a word.</summary>
+    [Fact, Trait("Needs", "Desktop")]
+    public void DarkExplorerTheme_IsTakenByAScrollBar()
+    {
+        using var bar = new VScrollBar();
+
+        Assert.True(Win32.UseDarkExplorerTheme(bar.Handle));
+        Assert.False(Win32.UseDarkExplorerTheme(nint.Zero));
+    }
+
     /// <summary>Nobody holds a Windows key while the tests run; a wrong signature reads garbage as "down".</summary>
     [Fact]
     public void WinKey_ReadsAsUp()
