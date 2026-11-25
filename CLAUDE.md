@@ -12,7 +12,7 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
 
 | Path | What lives there |
 |---|---|
-| `Program.cs` | Velopack's hooks (first line — see "Releasing"), logging (Serilog → `%LOCALAPPDATA%\AdhdTimeOrganizer\logs`), single-instance mutex, tray startup |
+| `Program.cs` | Velopack's hooks (first line — see "Releasing"), logging (Serilog → `%LOCALAPPDATA%\AdhdTimeOrganizer\logs`), single-instance mutex, tray startup. An explicit `[STAThread] Main`, never top-level statements: those can't carry the attribute, and on an MTA thread WinForms' clipboard and the grid's drop-down cells throw (`ProgramTests`) |
 | `TrayApplicationContext.cs` | Tray icon and menu (incl. "Pause for…", "Quiet nudges for…", the today/now glance and the "map these apps" prompt); pulls status from the tracker on a UI timer, which also swaps the icon and feeds the upload notices and the pause reminder. Double-click never pauses: it opens the menu, resumes a pause, or signs in |
 | `Services/SessionStartup.cs` | The tray's start-up order: start tracking, the config notice, restore the session, the sign-in form if none |
 | `TrayIcons.cs`, `Services/TrayIconState.cs` | The three tray icons — normal, paused (greyed, pause bars), attention (amber dot: signed out or a poll error) — drawn once from the embedded icon and disposed on exit; and the **pure** choice between them |
