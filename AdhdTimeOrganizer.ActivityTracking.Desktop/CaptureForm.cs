@@ -5,7 +5,8 @@ namespace AdhdTimeOrganizer.ActivityTracking.Desktop;
 
 /// <summary>
 /// The quick-capture box: one line of text, Enter parks it, Esc cancels, and the keyboard goes back to the window that had
-/// it. Opened by the global hotkey, the tray's "Capture a thought…" and a drift toast's button.
+/// it. Opened by the global hotkey, the tray's "Capture a thought…" and a drift toast's button — and, in "stopped at" mode
+/// (prompt 27), by the block-end heads-up's "Note where I stopped" and the tray's item of that name.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -25,15 +26,18 @@ public sealed class CaptureForm : Form
     private readonly nint _returnTo;
     private bool _finishing;
 
-    /// <param name="planLine">"Thesis until 11:30 — park it and get back", or null for no line.</param>
+    /// <param name="text">
+    /// What the box says: a thought's (<see cref="CaptureBoxText.ForThought"/>, with its plan line) or, from the block-end
+    /// heads-up and the tray, "where I stopped" (<see cref="StopNote.Box"/>, prompt 27) — the same box with another prompt.
+    /// </param>
     /// <param name="returnTo">The window to give the keyboard back to; zero leaves it to Windows.</param>
     /// <param name="park">Queues the text; false when there was nothing to queue.</param>
-    public CaptureForm(string? planLine, nint returnTo, Func<string, bool> park)
+    public CaptureForm(CaptureBoxText text, nint returnTo, Func<string, bool> park)
     {
         _park = park;
         _returnTo = returnTo;
 
-        Text = "Capture a thought";
+        Text = text.Title;
         FormBorderStyle = FormBorderStyle.FixedToolWindow;
         ShowInTaskbar = false;
         TopMost = true;
@@ -47,19 +51,19 @@ public sealed class CaptureForm : Form
 
         var layout = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
 
-        if (planLine is not null)
-            layout.Controls.Add(new Label { Text = planLine, AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(440, 0) });
+        foreach (var line in text.Lines)
+            layout.Controls.Add(new Label { Text = line, AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(440, 0) });
 
+        var hint = text.Hint.Replace(" · ", ", ");
         _textBox = new TextBox
         {
             Width = 440,
-            MaxLength = CaptureQueue.MaxTextLength,
-            AccessibleName = "Thought",
-            AccessibleDescription = planLine is null ? "Enter parks it on your capture list, Esc cancels."
-                : $"{planLine}. Enter parks it on your capture list, Esc cancels."
+            MaxLength = text.MaxLength,
+            AccessibleName = text.AccessibleName,
+            AccessibleDescription = text.Lines.Count == 0 ? $"{hint}." : $"{string.Join(". ", text.Lines)}. {hint}."
         };
         layout.Controls.Add(_textBox);
-        layout.Controls.Add(new Label { Text = "Enter parks it on your capture list · Esc cancels", AutoSize = true, ForeColor = SystemColors.GrayText });
+        layout.Controls.Add(new Label { Text = text.Hint, AutoSize = true, ForeColor = SystemColors.GrayText });
 
         Controls.Add(layout);
     }
@@ -111,7 +115,8 @@ public sealed class CaptureForm : Form
     /// <summary>Enter, and the tracker's exit: what was typed is parked (blank is nothing), then the box goes.</summary>
     public void ParkAndClose()
     {
-        if (CaptureQueue.Prepare(_textBox.Text) is { } text) _park(text);
+        // The caller prepares the text for its own queue entry (a thought's or a stop note's rules); blank is nothing.
+        if (!string.IsNullOrWhiteSpace(_textBox.Text)) _park(_textBox.Text);
         Finish();
     }
 

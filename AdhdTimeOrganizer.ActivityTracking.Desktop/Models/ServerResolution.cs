@@ -101,6 +101,13 @@ public sealed record PlannedBlock
     /// <summary>Critical or ranked above it: all the start ramp's "Critical only" asks about. False from an older server.</summary>
     [JsonPropertyName("isCritical")]
     public bool IsCritical { get; init; }
+
+    /// <summary>
+    /// Where the user stopped at the end of an earlier block of this activity (prompt 27): the start ramp's "Last time: section
+    /// 3.2" and the tray's line. Null when there is none, and from a server before it. User-authored: never log it.
+    /// </summary>
+    [JsonPropertyName("lastStopNote")]
+    public string? LastStopNote { get; init; }
 }
 
 /// <summary>

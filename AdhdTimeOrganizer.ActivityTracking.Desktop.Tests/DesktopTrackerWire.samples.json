@@ -8,9 +8,9 @@
       { "target": "Ignored", "activityId": null, "name": null, "activeSeconds": 8, "onPlan": null, "isDistraction": false }
     ],
     "planned": [
-      { "plannerTaskId": 7, "activityId": 12, "activityName": "Thesis", "startsAt": "2026-10-18T09:00:00Z", "endsAt": "2026-10-18T09:30:00Z", "inProgress": true, "isOptional": false, "isCritical": true }
+      { "plannerTaskId": 7, "activityId": 12, "activityName": "Thesis", "startsAt": "2026-10-18T09:00:00Z", "endsAt": "2026-10-18T09:30:00Z", "inProgress": true, "isOptional": false, "isCritical": true, "lastStopNote": "section 3.2" }
     ],
-    "next": { "plannerTaskId": 8, "activityId": 15, "activityName": "Email", "startsAt": "2026-10-18T09:30:00Z", "endsAt": "2026-10-18T10:00:00Z", "inProgress": false, "isOptional": true, "isCritical": false },
+    "next": { "plannerTaskId": 8, "activityId": 15, "activityName": "Email", "startsAt": "2026-10-18T09:30:00Z", "endsAt": "2026-10-18T10:00:00Z", "inProgress": false, "isOptional": true, "isCritical": false, "lastStopNote": null },
     "timerRunning": false
   },
   "coverage": {
@@ -40,6 +40,8 @@
   },
   "captureRequest": { "text": "Email the landlord" },
   "captured": { "outcome": "added", "todoListItemId": 41, "todoListId": 3 },
+  "stopNoteRequest": { "plannerTaskId": 7, "text": "section 3.2" },
+  "stopNoteRefused": { "reason": "noBlock" },
   "breakRequest": { "startedAt": "2026-10-18T10:04:30Z", "plannedEndAt": "2026-10-18T10:14:30Z", "endedAt": null },
   "activities": {
     "activities": [

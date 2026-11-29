@@ -31,8 +31,20 @@ public enum CaptureSendResult
 /// <param name="Refused">Kept on disk, never sent again: the server called them malformed.</param>
 public sealed record CaptureSummary(int Pending, int Refused);
 
-/// <summary>One parked thought on disk. <see cref="Text"/> is user-authored: never log it.</summary>
-public sealed record CaptureItem(string Path, string Id, string Text, DateTime CreatedUtc, bool IsRefused);
+/// <summary>What a queued file is: a thought for the capture list, or "where I stopped" for a planned block (prompt 27).</summary>
+public enum CaptureKind
+{
+    Thought,
+    StopNote
+}
+
+/// <summary>
+/// One parked thought — or stop note — on disk. <see cref="Text"/> is user-authored: never log it. <see cref="PlannerTaskId"/>
+/// is the block a <see cref="CaptureKind.StopNote"/> was written for; null for a thought.
+/// </summary>
+public sealed record CaptureItem(
+    string Path, string Id, string Text, DateTime CreatedUtc, bool IsRefused,
+    CaptureKind Kind = CaptureKind.Thought, long? PlannerTaskId = null);
 
 /// <summary>
 /// Thoughts parked with the capture box, waiting for the send loop: one JSON file each, under LocalAppData beside the outbox,
@@ -106,12 +118,29 @@ public sealed class CaptureQueue(string directory, ILogger? log = null)
         var prepared = Prepare(text);
         if (prepared is null) return null;
 
-        var id = Guid.NewGuid().ToString("N");
-        var stored = new StoredCapture(id, prepared, nowUtc, Refused: false);
+        return Store(new StoredCapture(Guid.NewGuid().ToString("N"), prepared, nowUtc, Refused: false), nowUtc);
+    }
+
+    /// <summary>
+    /// Persists "where I stopped" for <paramref name="plannerTaskId"/> (prompt 27); <paramref name="text"/> is
+    /// <see cref="StopNote.Prepare"/>d first. Its own kind of entry in the same folder, so a note that can't be sent waits like a
+    /// thought — paused, offline, signed out, across a restart. Null when there was nothing to park, or no block to park it on.
+    /// </summary>
+    public CaptureItem? AddStopNote(long plannerTaskId, string? text, DateTime nowUtc)
+    {
+        var prepared = StopNote.Prepare(text);
+        if (prepared is null || !StopNote.CanWrite(plannerTaskId)) return null;
+
+        return Store(new StoredCapture(Guid.NewGuid().ToString("N"), prepared, nowUtc, Refused: false,
+            Kind: StoredCapture.StopNoteKind, PlannerTaskId: plannerTaskId), nowUtc);
+    }
+
+    private CaptureItem Store(StoredCapture stored, DateTime nowUtc)
+    {
         lock (_gate)
         {
             Directory.CreateDirectory(directory);
-            var path = Path.Combine(directory, $"{nowUtc.ToString(FileNameTimeFormat, CultureInfo.InvariantCulture)}-{id}.json");
+            var path = Path.Combine(directory, $"{nowUtc.ToString(FileNameTimeFormat, CultureInfo.InvariantCulture)}-{stored.Id}.json");
             Write(path, stored);
             return ToItem(path, stored);
         }
@@ -150,7 +179,8 @@ public sealed class CaptureQueue(string directory, ILogger? log = null)
         lock (_gate)
         {
             if (!File.Exists(item.Path)) return;
-            Write(item.Path, new StoredCapture(item.Id, item.Text, item.CreatedUtc, Refused: true));
+            Write(item.Path, new StoredCapture(item.Id, item.Text, item.CreatedUtc, Refused: true,
+                item.Kind == CaptureKind.StopNote ? StoredCapture.StopNoteKind : null, item.PlannerTaskId));
         }
     }
 
@@ -191,7 +221,11 @@ public sealed class CaptureQueue(string directory, ILogger? log = null)
                     continue;
                 }
 
-                var stored = read.Value is { Id.Length: > 0, Text.Length: > 0 } capture ? capture : null;
+                // A stop note without its block, or a kind this build doesn't know (a newer one wrote it), can't be sent: unreadable.
+                var stored = read.Value is { Id.Length: > 0, Text.Length: > 0 } capture
+                             && (capture.Kind is null || (capture.Kind == StoredCapture.StopNoteKind && capture.PlannerTaskId > 0))
+                    ? capture
+                    : null;
                 if (stored is null)
                     _log.Warning("Skipping unreadable capture file {File} — kept, it may be the only copy of a thought", Path.GetFileName(path));
                 cached = new CachedFile(file.LastWriteTimeUtc, file.Length, stored);
@@ -207,7 +241,8 @@ public sealed class CaptureQueue(string directory, ILogger? log = null)
     }
 
     private static CaptureItem ToItem(string path, StoredCapture stored) =>
-        new(path, stored.Id, stored.Text, stored.CreatedUtc, stored.Refused);
+        new(path, stored.Id, stored.Text, stored.CreatedUtc, stored.Refused,
+            stored.Kind == StoredCapture.StopNoteKind ? CaptureKind.StopNote : CaptureKind.Thought, stored.PlannerTaskId);
 
     /// <summary>Writes it and remembers what was written, so the next read need not parse it back.</summary>
     private void Write(string path, StoredCapture stored)
@@ -217,9 +252,16 @@ public sealed class CaptureQueue(string directory, ILogger? log = null)
         _cache[path] = new CachedFile(file.LastWriteTimeUtc, file.Length, stored);
     }
 
+    /// <param name="Kind">Null for a thought (every file from before prompt 27); <see cref="StopNoteKind"/> for a stop note.</param>
+    /// <param name="PlannerTaskId">The block a stop note was written for; null for a thought.</param>
     private sealed record StoredCapture(
         [property: JsonPropertyName("id")] string Id,
         [property: JsonPropertyName("text")] string Text,
         [property: JsonPropertyName("createdUtc")] DateTime CreatedUtc,
-        [property: JsonPropertyName("refused")] bool Refused);
+        [property: JsonPropertyName("refused")] bool Refused,
+        [property: JsonPropertyName("kind"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind = null,
+        [property: JsonPropertyName("plannerTaskId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? PlannerTaskId = null)
+    {
+        public const string StopNoteKind = "stopNote";
+    }
 }

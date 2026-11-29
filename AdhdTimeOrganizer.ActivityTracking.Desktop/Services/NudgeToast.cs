@@ -69,10 +69,12 @@ internal static class NudgeToast
         }
         else if (nudge.Kind == NudgeKind.BlockEnd)
         {
-            // Information, not a question: no sound, the ordinary duration, one OK. It leaves the notification centre when
-            // the block ends (Expiration, below) — after that "ends in 5 min" is false.
+            // Information, not a question: no sound, the ordinary duration, OK. It leaves the notification centre when the
+            // block ends (Expiration, below) — after that "ends in 5 min" is false. "Note where I stopped" (prompt 27) opens
+            // the capture box for one line the next block of this activity shows at its start.
             builder.MuteAudio()
-                .AddButton(Button("OK", nudge, NudgeResponse.Dismiss));
+                .AddButton(Button("OK", nudge, NudgeResponse.Dismiss))
+                .AddButton(Button("Note where I stopped", nudge, NudgeResponse.NoteStop));
         }
         else if (nudge.Kind == NudgeKind.AwayReturn)
         {
@@ -168,9 +170,18 @@ internal static class NudgeToast
 
     /// <summary>
     /// "Thesis starts now (until 11:30)" with the block's length, or — sat down late — "Thesis started 20 min ago" with
-    /// what is left. The repeat "In 2 minutes" asked for says so, and no more.
+    /// what is left. The repeat "In 2 minutes" asked for says so, and no more. Where the user stopped last time leads the body
+    /// (prompt 27), cut cleanly to a short line: "Last time: section 3.2. 45 min planned. Start the timer?"
     /// </summary>
     private static (string Title, string Body) StartRampText(StartRampDetails ramp)
+    {
+        var (title, body) = StartRampTextWithoutNote(ramp);
+        if (StopNote.LastTimeLine(ramp.LastStopNote) is not { } lastTime) return (title, body);
+        // No second full stop after a note that ends in one, or in the cut's "…".
+        return (title, lastTime[^1] is '.' or '!' or '?' or '…' ? $"{lastTime} {body}" : $"{lastTime}. {body}");
+    }
+
+    private static (string Title, string Body) StartRampTextWithoutNote(StartRampDetails ramp)
     {
         var until = TimeZoneInfo.ConvertTimeFromUtc(ramp.EndsUtc, TimeZoneInfo.Local).ToString("HH:mm", CultureInfo.InvariantCulture);
         var isLate = ramp.LateBy >= TimeSpan.FromMinutes(1);

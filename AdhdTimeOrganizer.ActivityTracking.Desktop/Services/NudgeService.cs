@@ -86,6 +86,7 @@ public sealed class NudgeService : IDisposable
     private readonly Func<long, Task<bool>> _startBlock;
     private readonly Func<long, Task<bool>> _skipBlock;
     private readonly Action? _capture;
+    private readonly Action<PlannedBlock>? _noteStop;
     private readonly Action<BreakReport>? _reportBreak;
     private readonly Action<AwayAnswered>? _reportAway;
     private readonly Func<DateTime, DateTime, CancellationToken, Task<AwayKnown?>>? _readAway;
@@ -144,13 +145,17 @@ public sealed class NudgeService : IDisposable
     /// What the server already knows about an absence (<c>ApiClient.FetchAwayKnownAsync</c>), null when it couldn't say. Null
     /// shows the away toast without asking.
     /// </param>
+    /// <param name="noteStop">
+    /// A block-end heads-up's "Note where I stopped" (prompt 27): opens the capture box in "stopped at" mode for that block, on the
+    /// UI thread. Null does nothing.
+    /// </param>
     public NudgeService(AppConfig config, SynchronizationContext? uiContext, Action? signIn = null,
         Func<long, Task<bool>>? startBlock = null, Func<long, Task<bool>>? skipBlock = null, Action? capture = null,
         Action<BreakReport>? reportBreak = null, Action? resume = null, Action<AwayAnswered>? reportAway = null,
-        Func<DateTime, DateTime, CancellationToken, Task<AwayKnown?>>? readAway = null)
+        Func<DateTime, DateTime, CancellationToken, Task<AwayKnown?>>? readAway = null, Action<PlannedBlock>? noteStop = null)
         : this(config, uiContext, onActivated => new NudgeNotifier(onActivated), OpenInBrowser, DefaultDriftStatePath, signIn,
             startBlock: startBlock, skipBlock: skipBlock, capture: capture, reportBreak: reportBreak, resume: resume,
-            reportAway: reportAway, readAway: readAway)
+            reportAway: reportAway, readAway: readAway, noteStop: noteStop)
     {
     }
 
@@ -169,14 +174,16 @@ public sealed class NudgeService : IDisposable
     /// <param name="resume">"Resume" on a pause reminder; tests count it.</param>
     /// <param name="reportAway">An answered absence; tests record the answers.</param>
     /// <param name="readAway">The server's account of an absence; tests answer it.</param>
+    /// <param name="noteStop">"Note where I stopped" on a block-end heads-up; tests record the block.</param>
     internal NudgeService(AppConfig config, SynchronizationContext? uiContext,
         Func<Action<NudgeActivation>, INudgeNotifier> createNotifier, Action<Uri> openInBrowser, string driftStatePath,
         Action? signIn = null, Action<string>? openFolder = null, Func<long, Task<bool>>? startBlock = null,
         Func<long, Task<bool>>? skipBlock = null, TimeZoneInfo? zone = null, Action? capture = null,
         Action<BreakReport>? reportBreak = null, Action? resume = null, Action<AwayAnswered>? reportAway = null,
-        Func<DateTime, DateTime, CancellationToken, Task<AwayKnown?>>? readAway = null)
+        Func<DateTime, DateTime, CancellationToken, Task<AwayKnown?>>? readAway = null, Action<PlannedBlock>? noteStop = null)
     {
         _capture = capture;
+        _noteStop = noteStop;
         _resume = resume;
         _reportBreak = reportBreak;
         _reportAway = reportAway;
@@ -689,7 +696,17 @@ public sealed class NudgeService : IDisposable
 
             if (activation.Kind == NudgeKind.BlockEnd)
             {
-                // OK only: nothing to decide, and the press already closed the toast. Turning it off is a Settings switch.
+                // OK: nothing to decide, and the press already closed the toast. Turning it off is a Settings switch.
+                // "Note where I stopped" (prompt 27) also opens the box for the block ending; the note itself is never logged.
+                if (activation.Response == NudgeResponse.NoteStop)
+                {
+                    PlannedBlock? block;
+                    lock (_lock) block = _blockEnd.NoteTarget(activation.NudgeId);
+                    _log.Information("Block-end warning {NudgeId}: note where I stopped{Stale}", activation.NudgeId, block is null ? " (no longer current)" : "");
+                    if (block is not null) _noteStop?.Invoke(block);
+                    return;
+                }
+
                 bool wasCurrent;
                 lock (_lock) wasCurrent = _blockEnd.Respond(activation.NudgeId);
                 _log.Debug("Block-end warning {NudgeId} answered{Stale}", activation.NudgeId, wasCurrent ? "" : " (no longer current)");

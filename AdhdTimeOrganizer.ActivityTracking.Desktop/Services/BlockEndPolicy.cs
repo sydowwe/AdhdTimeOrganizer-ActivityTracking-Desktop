@@ -90,6 +90,10 @@ public sealed class BlockEndPolicy
 
     private PlanView? _plan;
     private (int Id, PlannedBlock Block)? _outstanding;
+
+    /// <summary>The newest toast issued and its block, kept past an answer or a withdrawal: what "Note where I stopped" is for.</summary>
+    private (int Id, PlannedBlock Block)? _lastIssued;
+
     private bool _withdrawn;
     private int _lastId;
 
@@ -172,7 +176,7 @@ public sealed class BlockEndPolicy
             _settled[id] = endsUtc;
             changed = true;
             var nudge = new Nudge(++_lastId, NudgeKind.BlockEnd, left, null, BlockEnd: Details(block, endsUtc, left, plan.Next));
-            _outstanding = (nudge.Id, block);
+            _outstanding = _lastIssued = (nudge.Id, block);
             _withdrawn = false;
             return nudge;
         }
@@ -198,6 +202,17 @@ public sealed class BlockEndPolicy
         return true;
     }
 
+    /// <summary>
+    /// "Note where I stopped" on toast <paramref name="nudgeId"/> (prompt 27): the block to write the note for — the newest toast's,
+    /// even once answered or withdrawn (the block may be over by the time the user presses), never an older toast's, whose
+    /// block the user is no longer leaving. Null when the toast isn't the newest. The press also counts as the answer.
+    /// </summary>
+    public PlannedBlock? NoteTarget(int nudgeId)
+    {
+        Respond(nudgeId);
+        return _lastIssued is { } issued && issued.Id == nudgeId ? issued.Block : null;
+    }
+
     /// <summary>True once when the toast still out is out of date and should leave the notification centre.</summary>
     public bool TakeWithdrawn()
     {
@@ -211,7 +226,8 @@ public sealed class BlockEndPolicy
     {
         var block = new PlannedBlock
         {
-            PlannerTaskId = -1, ActivityName = "Test plan", StartsAtUtc = nowUtc.AddMinutes(-40), EndsAtUtc = nowUtc.AddMinutes(5)
+            PlannerTaskId = -1, ActivityName = "Test plan", StartsAtUtc = nowUtc.AddMinutes(-40), EndsAtUtc = nowUtc.AddMinutes(5),
+            LastStopNote = "section 3.2"
         };
         var next = new PlannedBlock
         {
@@ -219,7 +235,7 @@ public sealed class BlockEndPolicy
         };
         var nudge = new Nudge(++_lastId, NudgeKind.BlockEnd, Lead, null,
             BlockEnd: Details(block, block.EndsAtUtc, Lead, next));
-        _outstanding = (nudge.Id, block);
+        _outstanding = _lastIssued = (nudge.Id, block);
         return nudge;
     }
 

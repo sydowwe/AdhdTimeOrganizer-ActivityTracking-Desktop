@@ -225,11 +225,11 @@ public class NudgeToastTests
         new(5, NudgeKind.StartRamp, details.EndsUtc - details.StartsUtc, null, StartRamp: details);
 
     /// <summary>
-    /// The block-end heads-up is information: silent, not a reminder, one OK that reads back as Dismiss, and gone from the
-    /// notification centre at the block's end. A user-authored name with XML in it still builds.
+    /// The block-end heads-up is information: silent, not a reminder, OK that reads back as Dismiss and — prompt 27 — "Note where
+    /// I stopped", and gone from the notification centre at the block's end. A user-authored name with XML in it still builds.
     /// </summary>
     [Fact]
-    public void Build_BlockEnd_IsSilent_WithOneOK_AndExpiresAtTheBlocksEnd()
+    public void Build_BlockEnd_IsSilent_WithOKAndNoteWhereIStopped_AndExpiresAtTheBlocksEnd()
     {
         var endsUtc = DateTime.UtcNow.AddMinutes(5);
         var nudge = new Nudge(4, NudgeKind.BlockEnd, TimeSpan.FromMinutes(5), null, BlockEnd: new BlockEndDetails(
@@ -244,9 +244,30 @@ public class NudgeToastTests
         Assert.Null(toast.Attribute("scenario"));
         Assert.Null(toast.Attribute("duration"));
         Assert.Equal(new DateTimeOffset(endsUtc), notification.Expiration);
-        Assert.Equal([new NudgeActivation(NudgeKind.BlockEnd, 4, NudgeResponse.Dismiss)],
+        Assert.Equal(
+            [new NudgeActivation(NudgeKind.BlockEnd, 4, NudgeResponse.Dismiss), new NudgeActivation(NudgeKind.BlockEnd, 4, NudgeResponse.NoteStop)],
             toast.Descendants("action").Select(a => NudgeToast.Parse(Arguments((string)a.Attribute("arguments")!))));
-        Assert.Equal("OK", (string?)toast.Descendants("action").Single().Attribute("content"));
+        Assert.Equal(["OK", "Note where I stopped"], toast.Descendants("action").Select(a => (string)a.Attribute("content")!));
+    }
+
+    /// <summary>
+    /// Prompt 27: where the user stopped last time leads the ramp's body, cut cleanly — the toast is a reminder, so the line
+    /// stays short — and with no doubled full stop after a note that ends in one.
+    /// </summary>
+    [Fact]
+    public void Text_StartRamp_LeadsWithWhereTheUserStoppedLastTime()
+    {
+        var startsUtc = new DateTime(2026, 10, 19, 11, 0, 0, DateTimeKind.Utc);
+        var endsUtc = startsUtc.AddMinutes(45);
+        string Body(string? note) =>
+            NudgeToast.Text(Ramp(new StartRampDetails(1, "Thesis", startsUtc, endsUtc, TimeSpan.Zero, true, note))).Body;
+
+        Assert.Equal("Last time: section 3.2. 45 min planned. Start the timer?", Body("section 3.2"));
+        Assert.Equal("Last time: fixed the proof. 45 min planned. Start the timer?", Body("fixed the proof."));
+        Assert.Equal("45 min planned. Start the timer?", Body(null));
+
+        var cut = Body("rewriting the related work section, the paragraph on transformers, then the figures for chapter four");
+        Assert.Equal("Last time: rewriting the related work section, the paragraph on… 45 min planned. Start the timer?", cut);
     }
 
     [Fact]

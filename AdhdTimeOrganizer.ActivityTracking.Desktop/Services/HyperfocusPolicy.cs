@@ -98,7 +98,9 @@ public enum NudgeResponse
     /// <summary>Away question only: the absence was the activity on the button pressed (<see cref="NudgeActivation.Choice"/>).</summary>
     AwayAnswer,
     /// <summary>Away question only: open the web app's manual log, pre-filled with the absence.</summary>
-    SomethingElse
+    SomethingElse,
+    /// <summary>Block-end heads-up only: open the capture box in "stopped at" mode for the block ending (prompt 27); also its OK.</summary>
+    NoteStop
 }
 
 /// <summary>What a drift nudge says about the plan. <see cref="PlannedName"/> is user-authored: never log it.</summary>

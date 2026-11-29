@@ -56,6 +56,7 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
 | `Services/PauseReminderPolicy.cs` | **Pure** "still paused" decisions: when a pause "until I resume" gets its "Tracking has been paused for 4 h" toast |
 | `Services/QuietNudges.cs` | **Pure** "Quiet nudges for…": whether nudges are quiet by choice, when each choice ends, the tray's "Nudges quiet until 14:30" |
 | `Services/CaptureQueue.cs`, `Services/CaptureDelivery.cs` | Quick capture: parked thoughts as JSON files under `%LOCALAPPDATA%\…Desktop\captures` (**pure** rules: trim, cut, what each answer means) and the send loop's tick that delivers them |
+| `Services/StopNote.cs` | **Pure** "where I stopped" (prompt 27): what is queued, the block the tray offers it for, how a note is shown and cut, the box's "stopped at" text, what each answer means |
 | `Services/CaptureFocus.cs`, `Services/HotkeyChord.cs` | **Pure** capture-box rules (where focus goes back, what the tracker credits while it is open, the plan line) and the hotkey as written in Settings ("Win+Alt+N") |
 | `CaptureForm.cs`, `Native/GlobalHotkey.cs`, `Native/CaptureBoxHandles.cs` | The one-line capture box, the `RegisterHotKey` window that opens it, and the handles the poll loop reads to stand the box in for the work |
 | `Services/DiagnosticsReport.cs` | **Pure** text of the tray's "Copy diagnostics" (state, settings as counts, scrubbed log tail) and the log-tail reader |
@@ -356,7 +357,8 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
 - **The start ramp** (`StartRampPolicy`, `NudgeKind.StartRamp`, on by default, its own Settings switch
   `StartRampEnabled`) helps with *starting*.
   - **When.** At a planned block's start, while someone is at the computer (a poll found them present within the last
-    minute): "Thesis starts now (until 11:30) · 45 min planned. Start the timer?". It is fed by the send loop with the
+    minute): "Thesis starts now (until 11:30) · 45 min planned. Start the timer?" — led by "Last time: section 3.2." when
+    the block carries a stop note (prompt 27, "Where I stopped" below). It is fed by the send loop with the
     heartbeat's plan (`PlanView`: `planned`, `next`, `timerRunning`, the minute's verdict), trusted for 3 minutes like a
     drift minute; it fires from the poll loop.
   - **Which blocks.** `StartRampBlocks`, a Settings choice: Every block / All but Optional (default) / Critical only, from
@@ -399,9 +401,9 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
   - **Once per block end**: settled by planner task id *with the end it was for*, so a block extended in the planner gets a
     new warning before its new end. The toast leaves at the end, and when an answer before the end lists the block with
     another end (extended, shortened) or no longer lists it (completed, cancelled, moved).
-  - **The toast**: ordinary, `MuteAudio`, one **OK**, `Expiration` at the block's end. No "10 more minutes": the server
-    can't extend a block for a tracker token (its only extend is the planner push's +N min, after the end has passed), and
-    the button isn't faked. A route for it would be a follow-up.
+  - **The toast**: ordinary, `MuteAudio`, **OK** and **Note where I stopped** (prompt 27, below), `Expiration` at the block's
+    end. No "10 more minutes": the server can't extend a block for a tracker token (its only extend is the planner push's +N
+    min, after the end has passed), and the button isn't faked. A route for it would be a follow-up.
   - **The next block's ramp.** When the named next block starts within 10 min of the end, `NudgeService` tells the ramp
     (`StartRampPolicy.Announce`, saved in `start-ramp.json`): the ramp doesn't ask at that block's start, waits 3 min, and
     then follows its usual rules — settled without a word if the user moved on to it, the late toast if they haven't.
@@ -626,6 +628,32 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
   `DriftPolicy.FreshFor` old at most — a started block before a merely planned one — and is absent otherwise.
 - **The drift toast's fifth button** (the most a toast takes) opens the box and settles the block like Back to it
   (`NudgeResponse.Capture`).
+
+### Where I stopped
+- **Why** (prompt 27, ideas B1): what is lost between two blocks of the same activity is the thread — the first minutes of the
+  next one go to working out where things were. One line typed as a block ends, shown when the next one starts, removes most
+  of that.
+- **Where it is written.** The block-end heads-up's **Note where I stopped** (`NudgeResponse.NoteStop`, which also counts as
+  its OK) and the tray's **Note where I stopped on Thesis…**, shown while a fresh minute names a block covering now
+  (`StopNote.CurrentBlock`, the capture box's plan-line pick). Both open **the capture box in "stopped at" mode**
+  (`StopNote.Box`: its own title and question, the last note under it, 200 characters). A press on the heads-up writes for
+  that toast's block (`BlockEndPolicy.NoteTarget`), even once the toast was withdrawn — the user is leaving that block either
+  way — and never for an older toast's. The test toast's made-up block (negative id) opens the box and queues nothing
+  (`StopNote.CanWrite`). Not on the drift toast: it has five buttons, and drift is mid-block.
+- **Delivery** is the capture queue's (`CaptureQueue.AddStopNote`, `CaptureKind.StopNote`, a `kind` and `plannerTaskId` in the
+  file; a file without `kind` is a thought, as every file from before was). On disk first, so paused, offline, signed out and a
+  restart lose nothing; `ApiClient.SendQueuedAsync` sends it to `POST /api/tracker/stop-note` (pinned as `stopNoteRequest`).
+  Text folded to one line and cut to 200 (`StopNote.Prepare`), the server's bound. **404 `noBlock`** (`stopNoteRefused`) is a
+  block deleted while the note waited: kept on disk as refused, never sent again. A **bare 404** is a server from before the
+  route, and **holds only stop notes** for `CaptureQueue.HoldFor` (`CaptureDelivery` holds per kind), so thoughts behind it
+  still go. The tray's capture counts include stop notes.
+- **Where it is shown.** The server decides which note a block carries (`lastStopNote` on the heartbeat's `planned` / `next`:
+  same activity, 14 days, the to-do item's first, never the block's own). The start ramp leads its body with it — "Last time:
+  section 3.2. 45 min planned. Start the timer?" — cut at a word to 60 characters (`StopNote.Shorten`), since the ramp is a
+  reminder toast. The ramp often stays quiet (the block already started, on plan, announced by the heads-up, a timer running),
+  so the tray shows it too while the block covers now: "Thesis · last time: section 3.2", a disabled line under the item. The
+  web app shows it on the planner block and on home's now bar.
+- **Never logged**: logs carry the block id, the capture id and the length.
 - **Settings' hotkey box records a press** (`HotkeyBox`, `HotkeyChord.FromKeys`): a key with Ctrl, Alt or Win is written as
   the chord, anything else is typed. A chord already registered never reaches it, so the current hotkey can't be "pressed"
   there while this build holds it.

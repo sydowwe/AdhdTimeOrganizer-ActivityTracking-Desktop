@@ -15,11 +15,13 @@ public sealed record PlanView(
         MinuteVerdict.From(windowStartUtc, response).OnPlan);
 }
 
-/// <summary>What a start-ramp toast says. <see cref="PlannedName"/> is user-authored: never log it.</summary>
+/// <summary>What a start-ramp toast says. <see cref="PlannedName"/> and <see cref="LastStopNote"/> are user-authored: never log them.</summary>
 /// <param name="LateBy">How long ago the block started when the toast was issued; under a minute is "starts now".</param>
 /// <param name="CanDefer">False on the one repeat "In 2 minutes" asks for: it has no third chance.</param>
+/// <param name="LastStopNote">Where the user stopped last time on this activity (prompt 27), the server's; null for none.</param>
 public sealed record StartRampDetails(
-    long PlannerTaskId, string PlannedName, DateTime StartsUtc, DateTime EndsUtc, TimeSpan LateBy, bool CanDefer);
+    long PlannerTaskId, string PlannedName, DateTime StartsUtc, DateTime EndsUtc, TimeSpan LateBy, bool CanDefer,
+    string? LastStopNote = null);
 
 public sealed record StartRampSettings(bool Enabled, RampBlocks Blocks = RampBlocks.NotOptional)
 {
@@ -202,7 +204,8 @@ public sealed class StartRampPolicy
             Settle(block);
             changed = true;
             var nudge = new Nudge(++_lastId, NudgeKind.StartRamp, endsUtc - startsUtc, null,
-                StartRamp: new StartRampDetails(id, block.ActivityName, startsUtc, endsUtc, lateBy, CanDefer: !isAgain));
+                StartRamp: new StartRampDetails(id, block.ActivityName, startsUtc, endsUtc, lateBy, CanDefer: !isAgain,
+                    block.LastStopNote));
             _outstanding = (nudge.Id, block, !isAgain);
             _withdrawn = false;
             return nudge;
@@ -246,7 +249,8 @@ public sealed class StartRampPolicy
             PlannerTaskId = -1, ActivityName = "Test plan", StartsAtUtc = nowUtc, EndsAtUtc = nowUtc.AddMinutes(45)
         };
         var nudge = new Nudge(++_lastId, NudgeKind.StartRamp, TimeSpan.FromMinutes(45), null,
-            StartRamp: new StartRampDetails(-1, block.ActivityName, nowUtc, block.EndsAtUtc, TimeSpan.Zero, CanDefer: true));
+            StartRamp: new StartRampDetails(-1, block.ActivityName, nowUtc, block.EndsAtUtc, TimeSpan.Zero, CanDefer: true,
+                LastStopNote: "section 3.2"));
         _outstanding = (nudge.Id, block, true);
         return nudge;
     }

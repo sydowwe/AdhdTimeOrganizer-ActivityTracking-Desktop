@@ -40,14 +40,8 @@ public static class CaptureFocus
     /// </summary>
     public static string? PlanLine(ResolvedMinute? last, DateTime nowUtc, TimeZoneInfo zone)
     {
-        if (last is null || last.WindowStartUtc < nowUtc - DriftPolicy.FreshFor) return null;
-
-        var block = last.Response.Planned
-            .Where(b => b.EndsAtUtc > nowUtc && b.ActivityName.Length > 0)
-            .OrderByDescending(b => b.InProgress)
-            .ThenBy(b => b.EndsAtUtc)
-            .FirstOrDefault();
-        if (block is null) return null;
+        // The same block the tray offers a stop note for (prompt 27).
+        if (StopNote.CurrentBlock(last, nowUtc) is not { } block) return null;
 
         var until = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(block.EndsAtUtc, DateTimeKind.Utc), zone);
         return $"{block.ActivityName} until {until.ToString("HH:mm", CultureInfo.InvariantCulture)} — park it and get back";

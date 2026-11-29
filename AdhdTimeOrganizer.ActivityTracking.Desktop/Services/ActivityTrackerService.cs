@@ -145,7 +145,7 @@ public sealed class ActivityTrackerService : IDisposable
         _today = today;
         _nudges = nudges;
         _captureQueue = captures;
-        _captureDelivery = captures is null ? null : new CaptureDelivery(captures, apiClient.SendCaptureAsync);
+        _captureDelivery = captures is null ? null : new CaptureDelivery(captures, apiClient.SendQueuedAsync);
         _review = new UnmappedReviewService(config, apiClient, reviewStore ?? new UnmappedReviewStore(), invite => nudges?.ShowUnmappedReview(invite), IsPaused);
         var maxCreditedGap = MaxCreditedGapFor(PollInterval);
         _recorder = new ActivityRecorder(maxCreditedGap, HoldBackFor(maxCreditedGap));
@@ -331,6 +331,23 @@ public sealed class ActivityTrackerService : IDisposable
         if (item is null) return false;
 
         _log.Information("Capture {CaptureId} parked ({Length} characters)", item.Id, item.Text.Length);
+        _captureDelivery.Wake();
+        RequestSend();
+        return true;
+    }
+
+    /// <summary>
+    /// Parks "where I stopped" for a planned block (prompt 27), like a thought: on disk first, then the send loop is woken. False
+    /// when there was nothing to park, no real block, or no queue. Logs the block id and the length, never the text.
+    /// </summary>
+    public bool NoteStop(long plannerTaskId, string? text)
+    {
+        if (_captureQueue is null || _captureDelivery is null) return false;
+
+        var item = _captureQueue.AddStopNote(plannerTaskId, text, DateTime.UtcNow);
+        if (item is null) return false;
+
+        _log.Information("Stop note {CaptureId} for block {PlannerTaskId} parked ({Length} characters)", item.Id, plannerTaskId, item.Text.Length);
         _captureDelivery.Wake();
         RequestSend();
         return true;

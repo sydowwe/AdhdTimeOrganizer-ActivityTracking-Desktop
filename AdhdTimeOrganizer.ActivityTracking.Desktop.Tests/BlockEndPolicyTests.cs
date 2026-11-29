@@ -330,6 +330,76 @@ public class BlockEndPolicyTests
         Assert.False(run.Policy.TakeWithdrawn());
     }
 
+    // ---- "Note where I stopped" (prompt 27) --------------------------------
+
+    /// <summary>
+    /// The button writes for the block the toast was about — what it carries, the server's last note included — and counts as
+    /// the answer: a later OK on the same toast finds nothing left to answer.
+    /// </summary>
+    [Fact]
+    public void NoteWhereIStopped_IsForTheToastsBlock_AndAnswersIt()
+    {
+        var run = new Run();
+        var carrying = Thesis with { LastStopNote = "section 3.1" };
+        run.Answer(Ends.AddMinutes(-7), covering: [carrying], next: Email);
+        var nudge = run.Poll(Ends.AddMinutes(-5))!;
+
+        var block = run.Policy.NoteTarget(nudge.Id);
+
+        Assert.Equal((1L, "section 3.1"), (block!.PlannerTaskId, block.LastStopNote));
+        Assert.False(run.Respond(nudge));
+    }
+
+    /// <summary>
+    /// Pressed after the toast was withdrawn — the block was completed or extended in the planner meanwhile — it still opens the
+    /// box for that block: the user is leaving it either way. An older toast's press finds nothing: its block is not the one ending.
+    /// </summary>
+    [Fact]
+    public void NoteWhereIStopped_StillWorksOnAWithdrawnToast_ButNotOnAnOlderOne()
+    {
+        var run = new Run();
+        run.Answer(Ends.AddMinutes(-7), covering: [Thesis], next: Email);
+        var first = run.Poll(Ends.AddMinutes(-5))!;
+        run.Answer(Ends.AddMinutes(-4), covering: [], next: Email);
+        Assert.True(run.Policy.TakeWithdrawn());
+
+        Assert.Equal(1L, run.Policy.NoteTarget(first.Id)!.PlannerTaskId);
+
+        var email = Email with { StartsAtUtc = Ends.AddMinutes(-60), EndsAtUtc = Ends.AddMinutes(20) };
+        run.Answer(Ends.AddMinutes(13), covering: [email]);
+        run.Answer(Ends.AddMinutes(14), covering: [email], onPlan: true);
+        var second = run.Poll(Ends.AddMinutes(15))!;
+
+        Assert.Null(run.Policy.NoteTarget(first.Id));
+        Assert.Equal(2L, run.Policy.NoteTarget(second.Id)!.PlannerTaskId);
+    }
+
+    /// <summary>The toast tried by hand offers the button too, for a made-up block that can't be written for.</summary>
+    [Fact]
+    public void TheTestToast_OffersTheNote_ForABlockThatCantBeWritten()
+    {
+        var run = new Run();
+        var nudge = run.Policy.IssueForTest(Ends.AddMinutes(-5));
+
+        var block = run.Policy.NoteTarget(nudge.Id)!;
+
+        Assert.False(StopNote.CanWrite(block.PlannerTaskId));
+        Assert.Equal("section 3.2", block.LastStopNote);
+    }
+
+    /// <summary>The next block's ramp carries where the user stopped last time on its activity, as the server sent it.</summary>
+    [Fact]
+    public void TheRamp_CarriesTheBlocksLastStopNote()
+    {
+        var ramp = new StartRampPolicy();
+        var email = Email with { LastStopNote = "reply to Jana" };
+        ramp.Record(Ends.AddSeconds(30), new PlanView(Ends.AddMinutes(-1), [], email, false, null));
+
+        var nudge = ramp.TakeDue(Ends.AddSeconds(40), new StartRampSettings(true), true, () => false, out _);
+
+        Assert.Equal("reply to Jana", nudge!.StartRamp!.LastStopNote);
+    }
+
     // ---- a restart --------------------------------------------------------
 
     /// <summary>Through JSON as <c>block-end.json</c> keeps it: no second warning after a restart, but one for a new end.</summary>

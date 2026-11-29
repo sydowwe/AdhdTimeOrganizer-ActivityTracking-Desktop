@@ -48,6 +48,8 @@ public class WireSampleTests
         Assert.Equal(DateTimeKind.Utc, block.EndsAtUtc.Kind);
         Assert.True(block.InProgress);
         Assert.Equal((false, true), (block.IsOptional, block.IsCritical));
+        // Prompt 27: where the user stopped last time — misread, the ramp and the tray never say it.
+        Assert.Equal("section 3.2", block.LastStopNote);
 
         // And it means what the server meant: 25 s on plan against 15 s off, the unmapped 12 s left out.
         var verdict = MinuteVerdict.From(block.StartsAtUtc, response);
@@ -60,6 +62,7 @@ public class WireSampleTests
         Assert.Equal((8L, 15L, "Email", false), (next.PlannerTaskId, next.ActivityId, next.ActivityName, next.InProgress));
         Assert.Equal(new DateTime(2026, 10, 18, 9, 30, 0, DateTimeKind.Utc), next.StartsAtUtc);
         Assert.Equal((true, false), (next.IsOptional, next.IsCritical));
+        Assert.Null(next.LastStopNote);
         Assert.False(response.TimerRunning);
     }
 
@@ -121,6 +124,30 @@ public class WireSampleTests
         var written = JsonSerializer.SerializeToNode(new CaptureRequest("Email the landlord"));
 
         Assert.True(JsonNode.DeepEquals(Samples.Value["captureRequest"], written), written?.ToJsonString());
+    }
+
+    /// <summary>
+    /// "Where I stopped" (prompt 27), written exactly as the sample, which the server checks binds: a renamed
+    /// <c>plannerTaskId</c> binds as 0 and is a 400 the queue keeps for good.
+    /// </summary>
+    [Fact]
+    public void TheStopNoteRequest_IsWrittenAsTheSample()
+    {
+        var written = JsonSerializer.SerializeToNode(new StopNoteRequest(7, "section 3.2"));
+
+        Assert.True(JsonNode.DeepEquals(Samples.Value["stopNoteRequest"], written), written?.ToJsonString());
+    }
+
+    /// <summary>
+    /// The gone block's 404 (prompt 27), read as the server sends it: misread, a deleted block's note would be waited out as an old
+    /// server's forever instead of set aside.
+    /// </summary>
+    [Fact]
+    public void TheStopNoteRefusal_ReadsAsAGoneBlock()
+    {
+        var problem = Samples.Value["stopNoteRefused"]!.Deserialize<StopNoteProblem>();
+
+        Assert.Equal(CaptureSendResult.Refused, StopNote.Classify(System.Net.HttpStatusCode.NotFound, problem!.Reason));
     }
 
     /// <summary>
@@ -210,6 +237,7 @@ public class WireSampleTests
     [InlineData("activities", typeof(TrackerActivities))]
     [InlineData("awayRecorded", typeof(AwayRecorded))]
     [InlineData("awayKnown", typeof(AwayKnown))]
+    [InlineData("stopNoteRefused", typeof(StopNoteProblem))]
     public void TheTrackerModels_HaveEveryFieldTheServerSends(string sample, Type model)
     {
         var node = Samples.Value[sample]!;

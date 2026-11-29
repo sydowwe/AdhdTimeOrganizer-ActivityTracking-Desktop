@@ -87,6 +87,9 @@ public sealed class ApiClient(AppConfig config, HttpMessageHandler? handler = nu
     /// <summary>Shared with the phone, so not under <c>desktop/</c>. Servers from 2026-11-08; an older one answers 404.</summary>
     private const string CapturePath = "/api/tracker/capture";
 
+    /// <summary>"Where I stopped" (prompt 27), shared with the phone like the capture. An older server answers a bare 404.</summary>
+    private const string StopNotePath = "/api/tracker/stop-note";
+
     /// <summary>
     /// How long a refresh already sent may still finish after its caller was cancelled — an exit, a session end.
     /// Cancelling it outright throws its answer away, and with it the rotated token the server already committed.
@@ -578,6 +581,60 @@ public sealed class ApiClient(AppConfig config, HttpMessageHandler? handler = nu
         catch (Exception ex)
         {
             _log.Warning(ex, "Capture send failed — will retry");
+            return CaptureSendResult.Later;
+        }
+    }
+
+    /// <summary>One queued item, by kind: a thought to the capture list, a stop note to its block.</summary>
+    public Task<CaptureSendResult> SendQueuedAsync(CaptureItem item, CancellationToken ct) =>
+        item is { Kind: CaptureKind.StopNote, PlannerTaskId: { } plannerTaskId }
+            ? SendStopNoteAsync(plannerTaskId, item.Text, ct)
+            : SendCaptureAsync(item.Text, ct);
+
+    /// <summary>
+    /// "Where I stopped" (prompt 27) onto the block it was written for. Never throws but for the caller's cancellation; what
+    /// each answer means for the queue is <see cref="StopNote.Classify"/> — the 404's body is read only for its reason, which
+    /// tells a gone block from a server without the route. Neither the text nor the body is ever logged.
+    /// </summary>
+    public async Task<CaptureSendResult> SendStopNoteAsync(long plannerTaskId, string text, CancellationToken ct)
+    {
+        if (!HasSession) return CaptureSendResult.SignedOut;
+
+        try
+        {
+            var (response, outcome) = await SendAuthorizedAsync(() => new HttpRequestMessage(HttpMethod.Post, BuildUri(StopNotePath))
+            {
+                Content = JsonContent.Create(new StopNoteRequest(plannerTaskId, text))
+            }, ct);
+            if (response is null)
+                return outcome == RefreshOutcome.Rejected ? CaptureSendResult.SignedOut : CaptureSendResult.Later;
+            using var owned = response;
+
+            string? reason = null;
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                try
+                {
+                    reason = (await response.Content.ReadFromJsonAsync<StopNoteProblem>(ct))?.Reason;
+                }
+                catch (JsonException)
+                {
+                    // A bare or non-JSON 404: a server from before the route.
+                }
+            }
+
+            var result = StopNote.Classify(response.StatusCode, reason);
+            if (result != CaptureSendResult.Delivered)
+                _log.Warning("Stop note for block {PlannerTaskId} answered {StatusCode} ({Result})", plannerTaskId, (int)response.StatusCode, result);
+            return result;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _log.Warning(ex, "Stop note send failed — will retry");
             return CaptureSendResult.Later;
         }
     }

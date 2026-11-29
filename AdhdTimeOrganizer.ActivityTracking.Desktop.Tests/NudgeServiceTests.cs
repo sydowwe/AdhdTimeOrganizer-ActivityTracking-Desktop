@@ -38,6 +38,7 @@ public sealed class NudgeServiceTests : IDisposable
     private int _signIns;
     private int _resumes;
     private int _captureBoxes;
+    private readonly List<PlannedBlock> _stopNoteBoxes = [];
 
     private DateTime _start = DateTime.UtcNow.AddHours(-2);
     private AppConfig _config = null!; // the latest Create()'s
@@ -375,6 +376,30 @@ public sealed class NudgeServiceTests : IDisposable
 
         Assert.Equal([NudgeKind.BlockEnd, NudgeKind.StartRamp], notifier.Shown.Select(n => n.Kind));
         Assert.Equal((6L, TimeSpan.FromMinutes(3)), (notifier.Shown[1].StartRamp!.PlannerTaskId, notifier.Shown[1].StartRamp!.LateBy));
+    }
+
+    /// <summary>
+    /// Prompt 27: "Note where I stopped" opens the box for the block ending — with the note it carried — and nothing is opened
+    /// for OK. The note itself is the box's to queue.
+    /// </summary>
+    [Fact]
+    public void TheBlockEndHeadsUp_NoteWhereIStopped_OpensTheBoxForTheBlockEnding()
+    {
+        var (service, notifier, _) = Create();
+        var endsUtc = NextMinute().AddMinutes(10);
+        var thesis = Block(5, "Thesis", endsUtc.AddMinutes(-45), 45) with { InProgress = true, LastStopNote = "section 3.1" };
+
+        service.OnMinuteResolved(endsUtc.AddMinutes(-5).AddSeconds(-15), Verdict(endsUtc.AddMinutes(-7), null, null),
+            new PlanView(endsUtc.AddMinutes(-7), [thesis], null, false, null));
+        Present(service, endsUtc.AddMinutes(-5));
+        var headsUp = Assert.Single(notifier.Shown);
+
+        service.OnActivated(new NudgeActivation(NudgeKind.BlockEnd, headsUp.Id, NudgeResponse.Dismiss));
+        Assert.Empty(_stopNoteBoxes);
+
+        service.OnActivated(new NudgeActivation(NudgeKind.BlockEnd, headsUp.Id, NudgeResponse.NoteStop));
+        var box = Assert.Single(_stopNoteBoxes);
+        Assert.Equal((5L, "section 3.1"), (box.PlannerTaskId, box.LastStopNote));
     }
 
     [Fact]
@@ -807,7 +832,8 @@ public sealed class NudgeServiceTests : IDisposable
             {
                 lock (_awayReads) _awayReads.Add((fromUtc, toUtc));
                 return Task.FromResult(_awayKnown);
-            });
+            },
+            noteStop: _stopNoteBoxes.Add);
         _services.Add(service);
         return (service, notifier, opened);
     }

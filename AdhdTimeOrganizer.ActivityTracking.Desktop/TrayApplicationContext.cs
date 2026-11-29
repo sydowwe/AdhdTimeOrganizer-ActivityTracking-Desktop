@@ -48,7 +48,12 @@ public sealed class TrayApplicationContext : ApplicationContext
     private readonly ToolStripMenuItem _signInOutItem;
     private readonly ToolStripMenuItem _updateItem;
     private readonly ToolStripMenuItem _captureItem;
+    private readonly ToolStripMenuItem _stopNoteItem;
+    private readonly ToolStripMenuItem _lastTimeItem;
     private readonly ToolStripMenuItem _refusedCapturesItem;
+
+    /// <summary>The block covering now as of the last refresh, which the tray's "Note where I stopped…" writes for (prompt 27).</summary>
+    private PlannedBlock? _currentBlock;
     private readonly ToolStripMenuItem _quietItem;
     private readonly ToolStripMenuItem _nudgesBackOnItem;
     private readonly GlobalHotkey _hotkey;
@@ -88,7 +93,8 @@ public sealed class TrayApplicationContext : ApplicationContext
             skipBlock: plannerTaskId => _apiClient.SkipBlockAsync(plannerTaskId, CancellationToken.None),
             capture: OpenCapture, reportBreak: _breakReporter.Report, resume: ResumeFromReminder,
             reportAway: _awayReporter.Report,
-            readAway: async (fromUtc, toUtc, ct) => (await _apiClient.FetchAwayKnownAsync(fromUtc, toUtc, ct)).Value);
+            readAway: async (fromUtc, toUtc, ct) => (await _apiClient.FetchAwayKnownAsync(fromUtc, toUtc, ct)).Value,
+            noteStop: OpenStopNote);
         _tracker = new ActivityTrackerService(config, _apiClient, _nudges);
         var ui = new WindowsFormsSynchronizationContext();
         _apiClient.SignedIn += () => ui.Post(_ => OnSignedIn(), null);
@@ -98,6 +104,12 @@ public sealed class TrayApplicationContext : ApplicationContext
         _hotkey = new GlobalHotkey();
         _hotkey.Pressed += OpenCapture;
         _captureItem = new ToolStripMenuItem("Capture a thought…", null, (_, _) => OpenCapture());
+        // While a block covers now (prompt 27): one line for the next block of its activity, and what the last one left.
+        _stopNoteItem = new ToolStripMenuItem("Note where I stopped…", null, (_, _) =>
+        {
+            if (_currentBlock is { } block) OpenStopNote(block);
+        }) { Visible = false };
+        _lastTimeItem = new ToolStripMenuItem("") { Enabled = false, Visible = false };
         // Thoughts the server refused stay on disk and are never sent again; this is how the user learns of them.
         _refusedCapturesItem = new ToolStripMenuItem("", null, (_, _) => OpenFolder(CaptureQueue.DefaultDirectory)) { Visible = false };
 
@@ -141,6 +153,8 @@ public sealed class TrayApplicationContext : ApplicationContext
         contextMenu.Items.Add(_mapAppsItem);
         contextMenu.Items.Add(new ToolStripSeparator());
         contextMenu.Items.Add(_captureItem);
+        contextMenu.Items.Add(_stopNoteItem);
+        contextMenu.Items.Add(_lastTimeItem);
         contextMenu.Items.Add(_refusedCapturesItem);
         contextMenu.Items.Add(new ToolStripSeparator());
         contextMenu.Items.Add(_toggleItem);
@@ -366,6 +380,13 @@ public sealed class TrayApplicationContext : ApplicationContext
         var refused = DescribeRefusedCaptures(captures);
         _refusedCapturesItem.Visible = refused is not null;
         if (refused is not null) _refusedCapturesItem.Text = refused;
+
+        _currentBlock = StopNote.CurrentBlock(_tracker.GetStatus().LastResolved, DateTime.UtcNow);
+        _stopNoteItem.Visible = _currentBlock is not null;
+        if (_currentBlock is not null) _stopNoteItem.Text = StopNote.TrayItemText(_currentBlock);
+        var lastTime = StopNote.TrayLine(_currentBlock);
+        _lastTimeItem.Visible = lastTime is not null;
+        if (lastTime is not null) _lastTimeItem.Text = lastTime;
     }
 
     /// <summary>"2 thoughts the server refused — open folder", or null when there are none. A count only.</summary>
@@ -427,6 +448,23 @@ public sealed class TrayApplicationContext : ApplicationContext
     /// </summary>
     private void OpenCapture()
     {
+        var planLine = CaptureFocus.PlanLine(_tracker.GetStatus().LastResolved, DateTime.UtcNow, TimeZoneInfo.Local);
+        OpenBox(CaptureBoxText.ForThought(planLine), _tracker.Capture);
+    }
+
+    /// <summary>
+    /// The capture box in "stopped at" mode for <paramref name="block"/> (prompt 27): from the block-end heads-up's button and the
+    /// tray's item. The test toast's made-up block opens the box and queues nothing (<see cref="StopNote.CanWrite"/>).
+    /// </summary>
+    private void OpenStopNote(PlannedBlock block)
+    {
+        var plannerTaskId = block.PlannerTaskId;
+        OpenBox(StopNote.Box(block), StopNote.CanWrite(plannerTaskId) ? text => _tracker.NoteStop(plannerTaskId, text) : _ => false);
+    }
+
+    /// <summary>One box at a time, whichever mode: one already open comes back to the front, as the hotkey does.</summary>
+    private void OpenBox(CaptureBoxText text, Func<string, bool> park)
+    {
         if (_captureForm is { IsDisposed: false } open)
         {
             open.Reactivate();
@@ -437,9 +475,8 @@ public sealed class TrayApplicationContext : ApplicationContext
         var returnTo = CaptureFocus.PickReturnTarget(
             [Native.Win32.GetForegroundWindow(), .. Native.ForegroundEvents.RecentForeignForegrounds()],
             h => Native.Win32.GetWindowProcessId(h) != ownPid && Native.Win32.IsRealWindow(h));
-        var planLine = CaptureFocus.PlanLine(_tracker.GetStatus().LastResolved, DateTime.UtcNow, TimeZoneInfo.Local);
 
-        _captureForm = new CaptureForm(planLine, returnTo, _tracker.Capture);
+        _captureForm = new CaptureForm(text, returnTo, park);
         // A modeless form disposes itself on close.
         _captureForm.FormClosed += (_, _) =>
         {
