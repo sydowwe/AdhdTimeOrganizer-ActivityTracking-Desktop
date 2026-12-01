@@ -457,7 +457,8 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
     nor ends one, and with the switch off the microphone isn't read for it. An **absence** the away question would ask about:
     `AwayReturnPolicy.Record` now returns the absence it closed (15 min – 4 h, not a started break), also with the away switch
     off. A **break the user started** from a nudge, from the poll that found it open to the one that found it over (read after
-    the hyperfocus policy, which ends it on the return). Switch storms (prompt 07) are not built, so they are not a trigger.
+    the hyperfocus policy, which ends it on the return). Switch storms are not a trigger: prompt 07 measured them and closed unbuilt
+    (2026-12-01) — on the owner's data a burst of switching over several apps is IDE + browser work, not a storm.
   - **Which window.** The most time in front in the 30 min before the interruption began (`Lookback`), at least 10 min in all
     (`MinStay`; a total, so a glance at the chat doesn't reset it), keyed by window **and** title — a browser keeps one window
     for every tab, so docs and YouTube in it are two stays. The interrupting app (the call's microphone holders) is left out.
