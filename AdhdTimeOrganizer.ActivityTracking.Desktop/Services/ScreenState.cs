@@ -8,13 +8,18 @@ namespace AdhdTimeOrganizer.ActivityTracking.Desktop.Services;
 /// </summary>
 /// <param name="IsPassive">Present only because the foreground window is playing sound: no input for the idle threshold.</param>
 /// <param name="IdleTime">Time since the last keyboard or mouse input.</param>
+/// <param name="ForegroundHandle">
+/// <see cref="Foreground"/>'s window, as credited (the capture box and the tracker's own windows stand in for the one before
+/// them); zero with none. For the resume (prompt 28), which points back at a window — never recorded or sent.
+/// </param>
 public sealed record PollResult(
     List<Observation> Observations,
     bool IsPresent,
     ActivitySample? Foreground,
     bool IsPassive = false,
     bool IsLocked = false,
-    TimeSpan IdleTime = default)
+    TimeSpan IdleTime = default,
+    nint ForegroundHandle = 0)
 {
     public static PollResult Locked { get; } = new([], false, null, IsLocked: true);
 }

@@ -176,6 +176,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         testNudge.DropDownItems.Add("Start ramp", null, (_, _) => _nudges.ShowTest(NudgeKind.StartRamp));
         testNudge.DropDownItems.Add("Block ending", null, (_, _) => _nudges.ShowTest(NudgeKind.BlockEnd));
         testNudge.DropDownItems.Add("Away, what was it", null, (_, _) => _nudges.ShowTest(NudgeKind.AwayReturn));
+        testNudge.DropDownItems.Add("Back to what you were doing", null, (_, _) => _nudges.ShowTest(NudgeKind.Resume));
         testNudge.DropDownItems.Add("Time chime", null, (_, _) => _nudges.ShowTest(NudgeKind.TimeChime));
         testNudge.DropDownItems.Add("Upload problem", null, (_, _) => _nudges.ShowTest(NudgeKind.UploadHealth));
         testNudge.DropDownItems.Add("Still paused", null, (_, _) => _nudges.ShowTest(NudgeKind.PauseReminder));

@@ -61,7 +61,14 @@ public enum NudgeKind
     /// Not a nudge: recording itself is broken — the poll failing or silent, or nothing stored (<see cref="RecordingHealthPolicy"/>).
     /// Its own toast, so it never replaces an upload notice; the upload notices' switch.
     /// </summary>
-    RecordingHealth
+    RecordingHealth,
+
+    /// <summary>
+    /// "Before the call: thesis.docx — back to it?": the window the user was working in before an interruption, with a button
+    /// that brings it back (<see cref="ResumePolicy"/>, prompt 28). After an absence the away question asks about, it rides on
+    /// that toast instead. Outside the gap between the families, like the away question.
+    /// </summary>
+    Resume
 }
 
 public enum NudgeResponse
@@ -100,7 +107,12 @@ public enum NudgeResponse
     /// <summary>Away question only: open the web app's manual log, pre-filled with the absence.</summary>
     SomethingElse,
     /// <summary>Block-end heads-up only: open the capture box in "stopped at" mode for the block ending (prompt 27); also its OK.</summary>
-    NoteStop
+    NoteStop,
+    /// <summary>
+    /// Resume, and the away question carrying one: bring the window the user was in before the interruption back to the front
+    /// (prompt 28). On the away question it also skips the question.
+    /// </summary>
+    BackToIt
 }
 
 /// <summary>What a drift nudge says about the plan. <see cref="PlannedName"/> is user-authored: never log it.</summary>
@@ -112,12 +124,13 @@ public sealed record DriftDetails(string PlannedName, DateTime PlannedEndsUtc);
 /// <see cref="AppName"/> what it went to. An upload-health notice carries <see cref="Upload"/> instead, a recording-health
 /// one <see cref="Recording"/>, the evening invite <see cref="Review"/>, and a start ramp <see cref="StartRamp"/> (its
 /// <see cref="Length"/> is the block's). A block-end heads-up carries <see cref="BlockEnd"/>, its <see cref="Length"/> the
-/// time left; an away question <see cref="Away"/>, its <see cref="Length"/> the absence.
+/// time left; an away question <see cref="Away"/>, its <see cref="Length"/> the absence. A resume carries
+/// <see cref="Resume"/>, its <see cref="Length"/> the time the window was in front.
 /// </summary>
 public sealed record Nudge(
     int Id, NudgeKind Kind, TimeSpan Length, string? AppName, DriftDetails? Drift = null, UploadNotice? Upload = null,
     UnmappedInvite? Review = null, StartRampDetails? StartRamp = null, RecordingNotice? Recording = null,
-    BlockEndDetails? BlockEnd = null, AwayDetails? Away = null);
+    BlockEndDetails? BlockEnd = null, AwayDetails? Away = null, ResumeDetails? Resume = null);
 
 /// <param name="BreakEndsUtc">When a running break timer runs out; null with none, and once it has (a break held past its end).</param>
 public sealed record NudgeStatus(TimeSpan? StretchLength, DateTime? BreakEndsUtc);

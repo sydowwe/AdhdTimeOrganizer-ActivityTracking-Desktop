@@ -75,6 +75,7 @@ public static class DiagnosticsReport
         text.AppendLine($"Block-end warning: {OnOff(config.BlockEndEnabled)}, blocks {config.BlockEndBlocks}");
         // Counts only: the answers and the choices name the user's activities.
         text.AppendLine($"Away question: {OnOff(config.AwayReturnEnabled)}, {config.AwayAnswers.Count} answer(s) chosen");
+        text.AppendLine($"Back to what you were doing: {OnOff(config.ResumeEnabled)}");
         text.AppendLine($"Time chime: {OnOff(config.TimeChimeEnabled)}, every {config.TimeChimeMinutes} min, " +
                         $"distractions {OnOff(config.TimeChimeDistractions)}, {config.TimeChimeChoices.Count(c => c.Chime)} ticked, " +
                         $"{config.TimeChimeChoices.Count(c => !c.Chime)} unticked");

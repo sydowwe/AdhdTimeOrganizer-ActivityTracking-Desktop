@@ -34,7 +34,7 @@ public class FormAccessibilityTests
         var names = Descendants(form).OfType<CheckBox>().Where(c => c.Text == "On").Select(c => c.AccessibleName).ToList();
 
         Assert.Equal(["Start ramp", "Block-end warning", "Away question", "Upload problem notices", "Evening review of unmapped time", "Still-paused reminder",
-            "Hyperfocus nudges", "Drift nudges", "Time chime"], names);
+            "Hyperfocus nudges", "Drift nudges", "Back to what you were doing", "Time chime"], names);
     }
 
     [Fact]

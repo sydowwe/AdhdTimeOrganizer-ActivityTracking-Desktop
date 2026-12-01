@@ -412,6 +412,89 @@ public class NudgeToastTests
             new Dictionary<string, string> { ["kind"] = "AwayReturn", ["nudge"] = "3", ["action"] = "AwayAnswer", ["choice"] = "-1" })!.Choice);
     }
 
+    /// <summary>
+    /// The resume (prompt 28) is a kind of its own: long on screen, not a reminder, Back to it · Not now · Turn off, and gone from
+    /// the notification centre once a press would no longer count. A title with markup and an apostrophe still builds.
+    /// </summary>
+    [Fact]
+    public void Build_Resume_BackToIt_NotNow_TurnOff_AndExpires()
+    {
+        var nudge = Resume(ResumeTrigger.Call, new ResumeWindow(7, "WINWORD", "Word", "O'Reilly & <\"notes\">.docx", false), 25);
+        var before = DateTimeOffset.Now;
+        var notification = NudgeToast.Build(nudge);
+        var toast = XDocument.Parse(notification.Payload).Root!;
+
+        Assert.Equal("Resume", notification.Tag);
+        Assert.Equal(NudgeToast.Group, notification.Group);
+        Assert.Equal("long", (string?)toast.Attribute("duration"));
+        Assert.Null(toast.Attribute("scenario"));
+        Assert.Equal(NudgeToast.Text(nudge).Title, toast.Descendants("text").First().Value);
+        Assert.InRange(notification.Expiration, before + ResumePolicy.AnswerFor, DateTimeOffset.Now + ResumePolicy.AnswerFor);
+        Assert.Equal(
+            new[] { NudgeResponse.BackToIt, NudgeResponse.NotNow, NudgeResponse.TurnOff }.Select(r => new NudgeActivation(NudgeKind.Resume, 3, r)),
+            toast.Descendants("action").Select(a => NudgeToast.Parse(Arguments((string)a.Attribute("arguments")!))));
+        Assert.Equal(["Back to it", "Not now", "Turn off"], toast.Descendants("action").Select(a => (string)a.Attribute("content")!));
+    }
+
+    /// <summary>
+    /// "Before the call: thesis.docx" with the app and the time in it; a window under a hide-title rule is named by its app only,
+    /// so its title never reaches the toast — and neither does a long title in full.
+    /// </summary>
+    [Fact]
+    public void Text_Resume_NamesTheWindow_OrOnlyItsAppWhenTheTitleIsHidden()
+    {
+        var thesis = new ResumeWindow(7, "WINWORD", "Word", "thesis.docx", TitleHidden: false);
+        var hidden = new ResumeWindow(8, "firefox", "Firefox", "Firefox - PRIVATE", TitleHidden: true);
+
+        Assert.Equal(("Before the call: thesis.docx", "Word, 25 min. One click brings it back."),
+            NudgeToast.Text(Resume(ResumeTrigger.Call, thesis, 25)));
+        Assert.Equal(("Before the break: thesis.docx", "Word, 1 h 10 m. One click brings it back."),
+            NudgeToast.Text(Resume(ResumeTrigger.Break, thesis, 70)));
+        Assert.Equal(("Before you left: thesis.docx", "Word, 12 min. One click brings it back."),
+            NudgeToast.Text(Resume(ResumeTrigger.Away, thesis, 12)));
+
+        var (title, body) = NudgeToast.Text(Resume(ResumeTrigger.Call, hidden, 25));
+        Assert.Equal(("Before the call: Firefox", "25 min. One click brings it back."), (title, body));
+        Assert.DoesNotContain("PRIVATE", title + body);
+
+        var longTitle = thesis with { Title = new string('x', 80) };
+        Assert.Equal("Before the call: " + new string('x', NudgeToast.MaxResumeTitle - 1) + "…",
+            NudgeToast.Text(Resume(ResumeTrigger.Call, longTitle, 25)).Title);
+    }
+
+    /// <summary>
+    /// After an absence the window rides on the away question (prompt 28): a third line, and "Open thesis.docx" as the last
+    /// button, read back as Back to it on the away question's id. A hidden title is named by its app there too.
+    /// </summary>
+    [Fact]
+    public void Build_AwayReturn_CarryingAWindow_AddsItsLineAndOpenButton()
+    {
+        var toUtc = DateTime.UtcNow.AddMinutes(-1);
+        AwayDetails Details(ResumeWindow window) => new(toUtc.AddMinutes(-47), toUtc,
+            [new AwayAnswer(70, "Thesis", true), new AwayAnswer(21, "Rest", false), new AwayAnswer(22, "Lunch", false)],
+            Resume: new ResumeDetails(ResumeTrigger.Away, window, TimeSpan.FromMinutes(25)));
+
+        var nudge = new Nudge(6, NudgeKind.AwayReturn, TimeSpan.FromMinutes(47), null,
+            Away: Details(new ResumeWindow(7, "WINWORD", "Word", "O'Reilly & co.docx", false)));
+        var toast = XDocument.Parse(NudgeToast.Build(nudge).Payload).Root!;
+
+        Assert.Equal("Before you left: O'Reilly & co.docx (Word), 25 min", toast.Descendants("text").ElementAt(2).Value);
+        var actions = toast.Descendants("action").ToList();
+        Assert.Equal(5, actions.Count); // the most a toast takes
+        Assert.Equal(new NudgeActivation(NudgeKind.AwayReturn, 6, NudgeResponse.BackToIt),
+            NudgeToast.Parse(Arguments((string)actions[^1].Attribute("arguments")!)));
+        Assert.Equal("Open O’Reilly & co.docx", (string)actions[^1].Attribute("content")!);
+
+        var hidden = nudge with { Away = Details(new ResumeWindow(8, "firefox", "Firefox", "Firefox - PRIVATE", true)) };
+        var hiddenToast = XDocument.Parse(NudgeToast.Build(hidden).Payload).Root!;
+        Assert.Equal("Before you left: Firefox, 25 min", hiddenToast.Descendants("text").ElementAt(2).Value);
+        Assert.Equal("Open Firefox", (string)hiddenToast.Descendants("action").Last().Attribute("content")!);
+    }
+
+    private static Nudge Resume(ResumeTrigger trigger, ResumeWindow window, int minutes) =>
+        new(3, NudgeKind.Resume, TimeSpan.FromMinutes(minutes), window.AppName,
+            Resume: new ResumeDetails(trigger, window, TimeSpan.FromMinutes(minutes)));
+
     [Fact]
     public void Build_BreakOver_IsAReminder_ThatStaysUntilAnswered()
     {

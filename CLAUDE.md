@@ -6,7 +6,7 @@ The Windows tray tracker that records which windows the user has in front of the
 
 The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
 `AdhdTimeOrganizer.Tracking/`, start with its `docs/summary.md`). Ideas for what to build next are in
-`../AdhdTimeOrganizer/review/desktop-tracker-ideas.md`.
+`../AdhdTimeOrganizer/review/desktopTrackerPrompts/desktop-tracker-ideas.md`.
 
 ## Layout
 
@@ -47,6 +47,7 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
 | `Services/StartRampPolicy.cs` | **Pure** start-ramp decisions: offer a planned block at its start, from the heartbeat's plan (`PlanView`) |
 | `Services/BlockEndPolicy.cs` | **Pure** block-end heads-up decisions: "Thesis ends in 5 min — next: Email at 11:30", from the same `PlanView` |
 | `Services/AwayReturnPolicy.cs`, `Services/AwayReporter.cs`, `Models/AwayModels.cs` | **Pure** "Away 47 min — what was it?" decisions (which absences, which answers) and the delivery of an answer (`POST …/desktop/away`), retried in memory |
+| `Services/ResumePolicy.cs` | **Pure** "Before the call: thesis.docx — back to it?" decisions (prompt 28): the in-memory history of windows in front, which interruptions count, which window is worth returning to, riding on the away question |
 | `Services/ChimeSchedule.cs` | **Pure** time-chime decisions over the server's per-minute resolution, and which lines are chosen (`ChimeSettings`, `ChimeChoices`) |
 | `Services/UploadHealthPolicy.cs` | **Pure** "is tracked time arriving?" decisions: signed out, stalled a day, windows the server refused → show / withdraw a notice |
 | `Services/RecordingHealthPolicy.cs` | **Pure** "is recording itself working?" decisions: the poll failing, the poll loop silent, recordable time with nothing stored → show / withdraw a notice |
@@ -441,6 +442,43 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
     (`BreakReporter.Classify`'s rule), let go a day after the absence. The server writes History through the attribution sink,
     so a retry or time the activity already holds adds nothing. Never the heartbeat or the outbox. State is in memory only;
     logs carry minutes and counts, never an activity's name.
+- **"Before the call: thesis.docx — back to it?"** (`ResumePolicy`, `NudgeKind.Resume`, on by default, `ResumeEnabled` on the
+  Nudges tab; prompt 28, ideas B2). An interruption costs less in its minutes than in the thread it breaks; the tracker saw
+  what the user was in, so at the end of one it names that window, with a button that brings it back. **Client-only**: nothing
+  new on the wire, nothing on disk.
+  - **The history.** Each poll hands the nudges the window in front as credited (`PollResult.ForegroundHandle`, so the capture
+    box and the tracker's own windows stand in for the one before them) with its title **after the local privacy rules**, and
+    the processes this poll saw holding the microphone (`Observation.IsInCall`). Time goes to the window the previous poll found
+    in front, only while someone was there and no gap went unseen; 4 h 30 is kept, in memory. A restart starts it empty, a
+    pause forgets it (`Forget`, beside the away policy's).
+  - **Which interruptions** (decided 2026-12-01): a **call** — the microphone held for ≥ 10 min (`MinCall`), from the first poll
+    that found it held to the first that found it free; a locked screen says nothing about the microphone, so it neither starts
+    nor ends one, and with the switch off the microphone isn't read for it. An **absence** the away question would ask about:
+    `AwayReturnPolicy.Record` now returns the absence it closed (15 min – 4 h, not a started break), also with the away switch
+    off. A **break the user started** from a nudge, from the poll that found it open to the one that found it over (read after
+    the hyperfocus policy, which ends it on the return). Switch storms (prompt 07) are not built, so they are not a trigger.
+  - **Which window.** The most time in front in the 30 min before the interruption began (`Lookback`), at least 10 min in all
+    (`MinStay`; a total, so a glance at the chat doesn't reset it), keyed by window **and** title — a browser keeps one window
+    for every tab, so docs and YouTube in it are two stays. The interrupting app (the call's microphone holders) is left out.
+    Only the longest: **closed** (`IsWindow` and the same process — a reused handle is not it) or **already back in front** →
+    nothing is said. Nothing worth returning to clears a resume still held; a newer interruption replaces one.
+  - **When.** At the end, to someone at the computer, held under the quiet conditions, let go 30 min after the end (`HoldFor`).
+    Like the away question it keeps no gap to the families and waits for a pass with no ramp, hyperfocus, drift or away toast,
+    before the block-end heads-up and the chime. **The start ramp wins**: within the gap after a ramp, a resume waiting is
+    dropped (`BlockStarting`) — the ramp sends the user somewhere new.
+  - **After an absence it rides on the away question** (one toast on return): a third line "Before you left: thesis.docx (Word),
+    25 min" and a fifth button "Open thesis.docx" (`NudgeResponse.BackToIt` on the away question's kind and id), which skips the
+    question. A press can't both answer and go back: answering leaves the window to the user. When the server settles the
+    question without a toast (`Consider` → null), the window gets its own toast (`Detach`); with the away switch off, its own
+    from the start.
+  - **Its own toast**: "Before the call / the break: thesis.docx" over "Word, 25 min. One click brings it back.", long on screen,
+    **Back to it** · **Not now** · **Turn off** (switches off only this), `Expiration` 30 min (`AnswerFor`). A hidden title — or
+    one that only repeats the app's name — is named by the app alone ("Before the call: Firefox"); a long title is cut to 60.
+    The drift toast's "Back to it" only closes it; this one brings a window.
+  - **Bringing it back**: on the UI thread, the window checked again, `Win32.BringBack` (restores a minimised window, then
+    `BringToFront`, which borrows the front thread's input when Windows' foreground lock refuses a toast button). Logs carry
+    the trigger and minutes, and whether the window came — never a title or an app. `NudgeService` takes the microphone, the
+    "still open" check and the bringing as delegates, so `NudgeServiceTests` touch none of them for real.
 - **The time chime** (`ChimeSchedule`, `NudgeKind.TimeChime`, off by default, `TimeChimeEnabled`) makes time felt
   *outside* a plan: "15 min on YouTube", silently, at each interval of continuous time in a chosen activity.
   - **What is chosen is the server's answer, never a process list** — YouTube in Chrome chimes, docs in Chrome don't. It
@@ -468,7 +506,7 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
     `review/androidTrackerPrompts/decisions.md` (11-2, 11-3, 11-5, 11-6, 11-7).
 - The three families keep `HyperfocusPolicy.MinGapBetweenKinds` (10 min) apart: a nudge due within it of another
   family's is held like under a quiet condition, never dropped by it. The start ramp is evaluated first (a block's start
-  doesn't come again). The break-over nudge, the away question, the block-end heads-up and the time chime are exempt.
+  doesn't come again). The break-over nudge, the away question, the resume, the block-end heads-up and the time chime are exempt.
 - Today's total and its top-5 breakdown (`TodayTotal`, `today.json`) count a window **once, when settled**: the total
   at queue time less what was never stored, the breakdown from the heartbeat's answer. The breakdown is the tray
   glance's submenu, not a left-click flyout — a single click is half of every double-click, which opens the menu.

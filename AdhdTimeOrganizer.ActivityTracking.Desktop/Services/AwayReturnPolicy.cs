@@ -10,9 +10,11 @@ public sealed record AwayAnswer(long ActivityId, string Name, bool IsPlanned);
 
 /// <summary>
 /// What the away toast asks about: the span the user was away, the activities it offers, and what the server already knew
-/// about the span (null when it couldn't say: an older server, offline, too slow).
+/// about the span (null when it couldn't say: an older server, offline, too slow). <see cref="Resume"/> is the window the
+/// user was in before leaving, when there is one worth returning to (prompt 28): the toast gains its "Open …" button.
 /// </summary>
-public sealed record AwayDetails(DateTime FromUtc, DateTime ToUtc, IReadOnlyList<AwayAnswer> Answers, AwayKnown? Known = null);
+public sealed record AwayDetails(DateTime FromUtc, DateTime ToUtc, IReadOnlyList<AwayAnswer> Answers, AwayKnown? Known = null,
+    ResumeDetails? Resume = null);
 
 /// <summary>An absence answered with an activity: what <see cref="AwayReporter"/> sends.</summary>
 public sealed record AwayAnswered(DateTime FromUtc, DateTime ToUtc, long ActivityId);
@@ -89,7 +91,12 @@ public sealed class AwayReturnPolicy
     /// found the user gone (null otherwise, and for a lock). <paramref name="inStartedBreak"/>: a break the user started from a
     /// nudge is open — read before the hyperfocus policy sees this poll, which ends it on the return.
     /// </summary>
-    public void Record(DateTime nowUtc, bool isPresent, DateTime? awayFromUtc, bool inStartedBreak, TimeSpan maxObservedGap)
+    /// <returns>
+    /// The absence this poll ended, when it is one to ask about — also with the switch off: the resume (prompt 28) follows the
+    /// same absences. Null otherwise.
+    /// </returns>
+    public (DateTime FromUtc, DateTime ToUtc)? Record(DateTime nowUtc, bool isPresent, DateTime? awayFromUtc, bool inStartedBreak,
+        TimeSpan maxObservedGap)
     {
         var last = _lastPollUtc;
         _lastPollUtc = nowUtc;
@@ -98,7 +105,7 @@ public sealed class AwayReturnPolicy
         if (last is not { } lastPoll || _lastPresentUtc is not { } lastPresent)
         {
             if (isPresent) _lastPresentUtc = nowUtc;
-            return;
+            return null;
         }
 
         var unseenGap = nowUtc - lastPoll > maxObservedGap;
@@ -107,7 +114,7 @@ public sealed class AwayReturnPolicy
         if (!isPresent)
         {
             _awayFromUtc ??= unseenGap ? lastPoll : awayFromUtc ?? lastPresent;
-            return;
+            return null;
         }
 
         DateTime? fromUtc = _awayFromUtc ?? (unseenGap ? lastPoll : null);
@@ -116,11 +123,12 @@ public sealed class AwayReturnPolicy
         _chosenBreak = false;
         _lastPresentUtc = nowUtc;
 
-        if (fromUtc is not { } from || chosenBreak) return;
+        if (fromUtc is not { } from || chosenBreak) return null;
         var length = nowUtc - from;
-        if (length < MinAway || length > MaxAway) return;
+        if (length < MinAway || length > MaxAway) return null;
 
         _pending = (from, nowUtc);
+        return _pending;
     }
 
     /// <summary>A heartbeat answer: the plan the absence is matched against. The newest minute's wins.</summary>
@@ -187,6 +195,19 @@ public sealed class AwayReturnPolicy
         }
 
         details = details with { Known = known };
+        _outstanding = (outstanding.Id, details);
+        return nudge with { Away = details };
+    }
+
+    /// <summary>
+    /// Puts the window the user was in before leaving on the toast just taken (prompt 28), between <see cref="TakeDue"/> and
+    /// showing, so <see cref="Consider"/> keeps it. A toast no longer current is returned as it was.
+    /// </summary>
+    public Nudge WithResume(Nudge nudge, ResumeDetails resume)
+    {
+        if (_outstanding is not { } outstanding || outstanding.Id != nudge.Id) return nudge;
+
+        var details = outstanding.Details with { Resume = resume };
         _outstanding = (outstanding.Id, details);
         return nudge with { Away = details };
     }

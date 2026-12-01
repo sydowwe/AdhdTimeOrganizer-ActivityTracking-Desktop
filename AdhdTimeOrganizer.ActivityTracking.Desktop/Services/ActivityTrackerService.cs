@@ -550,8 +550,10 @@ public sealed class ActivityTrackerService : IDisposable
         }
 
         // Catches its own failures: a nudge going wrong must not show up as a poll error.
-        // The instant taken back from is also where an absence began, for the away question.
-        _nudges?.OnPoll(nowUtc, maxCreditedGap, isLocked, poll.IsPresent, poll.Foreground, awayFromUtc);
+        // The instant taken back from is also where an absence began, for the away question. The window and the apps in a call
+        // are for the resume (prompt 28).
+        _nudges?.OnPoll(nowUtc, maxCreditedGap, isLocked, poll.IsPresent, poll.Foreground, awayFromUtc, poll.ForegroundHandle,
+            poll.Observations.Where(o => o.IsInCall).Select(o => o.Sample.ProcessName).ToList());
     }
 
     /// <summary>Credits the time up to <paramref name="timestamp"/> to what was on screen, and queues the windows that closed.</summary>
@@ -620,7 +622,7 @@ public sealed class ActivityTrackerService : IDisposable
                         IsPlayingSound: true,
                         IsFullscreen: MonitorHelper.IsWindowFullscreen(foregroundHwnd, monitors),
                         IsInCall: isActiveInCall)
-                ], IsPresent: true, active, IsPassive: true, IdleTime: idleTime)
+                ], IsPresent: true, active, IsPassive: true, IdleTime: idleTime, ForegroundHandle: foregroundHwnd)
                 : new PollResult([], IsPresent: false, null, IdleTime: idleTime);
         }
 
@@ -678,7 +680,8 @@ public sealed class ActivityTrackerService : IDisposable
                 IsInCall: session.Microphone.Holds(process)));
         }
 
-        return new PollResult(observations, IsPresent: true, active, IdleTime: idleTime);
+        return new PollResult(observations, IsPresent: true, active, IdleTime: idleTime,
+            ForegroundHandle: active is null ? nint.Zero : foregroundHwnd);
     }
 
     /// <summary>

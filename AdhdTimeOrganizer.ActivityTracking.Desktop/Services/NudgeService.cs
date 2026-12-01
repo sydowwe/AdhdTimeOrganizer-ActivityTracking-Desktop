@@ -112,6 +112,10 @@ public sealed class NudgeService : IDisposable
     private readonly StartRampPolicy _ramp = new();
     private readonly BlockEndPolicy _blockEnd = new();
     private readonly AwayReturnPolicy _away = new();
+    private readonly ResumePolicy _backToIt = new();
+    private readonly Func<bool> _microphoneInUse;
+    private readonly Func<ResumeWindow, bool> _isWindowOpen;
+    private readonly Func<nint, bool> _bringBack;
     private readonly ChimeSchedule _chime;
     private readonly UploadHealthPolicy _upload = new();
     private readonly RecordingHealthPolicy _recording = new();
@@ -155,9 +159,17 @@ public sealed class NudgeService : IDisposable
         Func<DateTime, DateTime, CancellationToken, Task<AwayKnown?>>? readAway = null, Action<PlannedBlock>? noteStop = null)
         : this(config, uiContext, onActivated => new NudgeNotifier(onActivated), OpenInBrowser, DefaultDriftStatePath, signIn,
             startBlock: startBlock, skipBlock: skipBlock, capture: capture, reportBreak: reportBreak, resume: resume,
-            reportAway: reportAway, readAway: readAway, noteStop: noteStop)
+            reportAway: reportAway, readAway: readAway, noteStop: noteStop, microphoneInUse: MicrophoneUsage.IsInUse,
+            isWindowOpen: IsWindowOpen, bringBack: Win32.BringBack)
     {
     }
+
+    /// <summary>
+    /// The window is still there and still the same app's: a handle Windows has reused for another window is not it.
+    /// </summary>
+    private static bool IsWindowOpen(ResumeWindow window) =>
+        window.Handle != nint.Zero && Win32.IsWindow(window.Handle)
+        && string.Equals(ProcessInfoCache.GetForWindow(window.Handle, out _)?.ProcessName, window.ProcessName, StringComparison.OrdinalIgnoreCase);
 
     /// <param name="createNotifier">Given the button-press handler; tests pass a fake, so nothing registers with Windows.</param>
     /// <param name="openInBrowser">"Switch plan", "Start now"; tests record it instead.</param>
@@ -175,13 +187,23 @@ public sealed class NudgeService : IDisposable
     /// <param name="reportAway">An answered absence; tests record the answers.</param>
     /// <param name="readAway">The server's account of an absence; tests answer it.</param>
     /// <param name="noteStop">"Note where I stopped" on a block-end heads-up; tests record the block.</param>
+    /// <param name="microphoneInUse">
+    /// Whether an app holds the microphone (a registry read); tests answer it, and without it nothing does — the real
+    /// microphone must not decide a test.
+    /// </param>
+    /// <param name="isWindowOpen">Whether a window the user was in is still open; tests answer it. Null: every one is.</param>
+    /// <param name="bringBack">"Back to it": brings a window to the front; tests record the handle. Null brings nothing.</param>
     internal NudgeService(AppConfig config, SynchronizationContext? uiContext,
         Func<Action<NudgeActivation>, INudgeNotifier> createNotifier, Action<Uri> openInBrowser, string driftStatePath,
         Action? signIn = null, Action<string>? openFolder = null, Func<long, Task<bool>>? startBlock = null,
         Func<long, Task<bool>>? skipBlock = null, TimeZoneInfo? zone = null, Action? capture = null,
         Action<BreakReport>? reportBreak = null, Action? resume = null, Action<AwayAnswered>? reportAway = null,
-        Func<DateTime, DateTime, CancellationToken, Task<AwayKnown?>>? readAway = null, Action<PlannedBlock>? noteStop = null)
+        Func<DateTime, DateTime, CancellationToken, Task<AwayKnown?>>? readAway = null, Action<PlannedBlock>? noteStop = null,
+        Func<bool>? microphoneInUse = null, Func<ResumeWindow, bool>? isWindowOpen = null, Func<nint, bool>? bringBack = null)
     {
+        _microphoneInUse = microphoneInUse ?? (() => false);
+        _isWindowOpen = isWindowOpen ?? (_ => true);
+        _bringBack = bringBack ?? (_ => false);
         _capture = capture;
         _noteStop = noteStop;
         _resume = resume;
@@ -228,13 +250,17 @@ public sealed class NudgeService : IDisposable
     /// One poll, from the poll loop. <paramref name="isPresent"/> is the tracker's own verdict (input, or
     /// sound in the foreground); <paramref name="foreground"/> is null when away or on an ignored window.
     /// <paramref name="awayFromUtc"/> is the instant idle backdating took back from, on the first poll that found the user gone.
+    /// <paramref name="foregroundHandle"/> is <paramref name="foreground"/>'s window, and <paramref name="callApps"/> the processes
+    /// this poll saw holding the microphone — for the resume (prompt 28), which points back at a window.
     /// </summary>
     public void OnPoll(DateTime nowUtc, TimeSpan maxObservedGap, bool isLocked, bool isPresent, ActivitySample? foreground,
-        DateTime? awayFromUtc = null)
+        DateTime? awayFromUtc = null, nint foregroundHandle = 0, IReadOnlyCollection<string>? callApps = null)
     {
         try
         {
             var settings = NudgeSettings.From(_config);
+            var resumeOn = _config.ResumeEnabled;
+            var awayOn = _config.AwayReturnEnabled;
             lock (_lock)
             {
                 var present = isPresent || (!isLocked && IsMicrophoneInUse(nowUtc));
@@ -242,13 +268,19 @@ public sealed class NudgeService : IDisposable
                 if (present && !isLocked) _presentUtc = nowUtc;
 
                 // Before the hyperfocus policy sees the poll: the return ends a started break there.
-                _away.Record(nowUtc, present && !isLocked, awayFromUtc, _policy.InStartedBreak, maxObservedGap);
+                var absence = _away.Record(nowUtc, present && !isLocked, awayFromUtc, _policy.InStartedBreak, maxObservedGap);
 
                 _policy.MaxObservedGap = maxObservedGap;
                 _policy.Record(nowUtc, present,
                     app is null ? null : $"{app.ProcessName}|{app.ExecutablePath}",
                     app is null ? null : app.ProductName ?? app.ProcessName,
                     settings);
+
+                // After the hyperfocus policy: the poll that ends a started break is the one the resume sees it end on. A locked
+                // screen says nothing about a call; with the switch off the microphone isn't read for it.
+                _backToIt.Record(nowUtc, isLocked ? null : ResumeWindow.From(app, foregroundHandle),
+                    isLocked ? null : resumeOn && IsMicrophoneInUse(nowUtc), callApps ?? [], _policy.InStartedBreak, maxObservedGap);
+                if (absence is { } away) _backToIt.AbsenceEnded(away.FromUtc, away.ToUtc, askedAbout: awayOn);
             }
 
             Evaluate(nowUtc);
@@ -352,8 +384,12 @@ public sealed class NudgeService : IDisposable
             lock (_lock)
             {
                 change = _pause.Evaluate(nowUtc, snapshot, _config.PauseRemindersEnabled);
-                // A pause is not an absence: the gap it leaves in the polls is never asked about.
-                if (snapshot.PausedUntilUtc is not null) _away.Forget();
+                // A pause is not an absence: the gap it leaves in the polls is never asked about, nor measured for a resume.
+                if (snapshot.PausedUntilUtc is not null)
+                {
+                    _away.Forget();
+                    _backToIt.Forget();
+                }
             }
 
             if (change.Withdraw) _notifier.Remove(NudgeKind.PauseReminder);
@@ -417,6 +453,7 @@ public sealed class NudgeService : IDisposable
                 NudgeKind.StartRamp => _ramp.IssueForTest(DateTime.UtcNow),
                 NudgeKind.BlockEnd => _blockEnd.IssueForTest(DateTime.UtcNow),
                 NudgeKind.AwayReturn => _away.IssueForTest(DateTime.UtcNow),
+                NudgeKind.Resume => _backToIt.IssueForTest(DateTime.UtcNow),
                 NudgeKind.TimeChime => _chime.IssueForTest(),
                 NudgeKind.UploadHealth => new Nudge(1, kind, TimeSpan.FromHours(26), null,
                     Upload: new UploadNotice(UploadProblem.Stalled, 90, TimeSpan.FromHours(26), 0)),
@@ -452,6 +489,7 @@ public sealed class NudgeService : IDisposable
         Nudge? nudge;
         Nudge? drift;
         Nudge? away = null;
+        Nudge? resume = null;
         Nudge? blockEnd = null;
         Nudge? chime = null;
         ChimeState? chimeState = null;
@@ -460,6 +498,7 @@ public sealed class NudgeService : IDisposable
         bool rampWithdrawn;
         bool blockEndWithdrawn;
         bool awayWithdrawn;
+        bool resumeWithdrawn;
         DateTime? breakEndsUtc;
         BreakReport? breakReport;
         DriftState? driftState = null;
@@ -473,6 +512,7 @@ public sealed class NudgeService : IDisposable
         var blockEndSettings = BlockEndSettings.From(_config);
         var chimeSettings = ChimeSettings.From(_config);
         var awaySettings = AwaySettings.From(_config);
+        var resumeSettings = ResumeSettings.From(_config);
         lock (_lock)
         {
             ramp = _ramp.TakeDue(nowUtc, rampSettings, nowUtc - _presentUtc <= RampPresentFor,
@@ -497,7 +537,19 @@ public sealed class NudgeService : IDisposable
             if (ramp is null && nudge is null && drift is null)
                 away = _away.TakeDue(nowUtc, awaySettings, nowUtc - _presentUtc <= RampPresentFor, () => IsQuiet(nowUtc));
 
+            // "Back to what you were doing" (prompt 28). A block starting wins — the ramp sends the user somewhere new — so a
+            // resume due within the gap after a ramp is dropped. After an absence the away question asks about, the window
+            // rides on that toast. Otherwise its own toast, like the away question: no gap, a pass with no other toast, before
+            // the block-end heads-up and the chime.
+            if (IsWithinGap(_rampShownUtc, nowUtc))
+                _backToIt.BlockStarting();
+            if (away is not null && _backToIt.TakeForAway(away.Id, nowUtc, resumeSettings, _isWindowOpen) is { } carried)
+                away = _away.WithResume(away, carried);
             if (ramp is null && nudge is null && drift is null && away is null)
+                resume = _backToIt.TakeDue(nowUtc, resumeSettings, nowUtc - _presentUtc <= RampPresentFor, () => IsQuiet(nowUtc),
+                    _isWindowOpen);
+
+            if (ramp is null && nudge is null && drift is null && away is null && resume is null)
             {
                 blockEnd = _blockEnd.TakeDue(nowUtc, blockEndSettings, nowUtc - _presentUtc <= RampPresentFor,
                     () => IsQuiet(nowUtc), out var blockEndChanged);
@@ -506,7 +558,7 @@ public sealed class NudgeService : IDisposable
                     _rampChanged |= _ramp.Announce(nextId, nowUtc);
             }
 
-            if (ramp is null && nudge is null && drift is null && away is null && blockEnd is null)
+            if (ramp is null && nudge is null && drift is null && away is null && resume is null && blockEnd is null)
             {
                 chime = _chime.TakeDue(nowUtc, chimeSettings, () => IsQuiet(nowUtc), out var chimeChanged);
                 _chimeChanged |= chimeChanged;
@@ -517,6 +569,7 @@ public sealed class NudgeService : IDisposable
             rampWithdrawn = _ramp.TakeWithdrawn();
             blockEndWithdrawn = _blockEnd.TakeWithdrawn();
             awayWithdrawn = _away.TakeWithdrawn();
+            resumeWithdrawn = _backToIt.TakeWithdrawn();
             breakEndsUtc = _policy.GetStatus(nowUtc).BreakEndsUtc;
             // Taken here, where every change lands: a poll (back at the desk) and a press (started, 5 more, I'm back) both evaluate.
             breakReport = _policy.TakeBreakReport();
@@ -556,6 +609,7 @@ public sealed class NudgeService : IDisposable
         if (rampWithdrawn) _notifier.Remove(NudgeKind.StartRamp);
         if (blockEndWithdrawn) _notifier.Remove(NudgeKind.BlockEnd);
         if (awayWithdrawn) _notifier.Remove(NudgeKind.AwayReturn);
+        if (resumeWithdrawn) _notifier.Remove(NudgeKind.Resume);
 
         if (ramp is not null)
         {
@@ -581,10 +635,18 @@ public sealed class NudgeService : IDisposable
         if (away is not null)
         {
             // No names: the answers are the user's own words.
-            _log.Information("Away question after {Minutes} min away, {Answers} answer(s)", (int)away.Length.TotalMinutes,
-                away.Away!.Answers.Count);
+            _log.Information("Away question after {Minutes} min away, {Answers} answer(s){Resume}", (int)away.Length.TotalMinutes,
+                away.Away!.Answers.Count, away.Away.Resume is null ? "" : ", with the window before it");
             if (_readAway is null) _notifier.Show(away);
             else AwayShown = Task.Run(() => ShowAwayAsync(away)); // the read never holds up the poll loop
+        }
+
+        if (resume is not null)
+        {
+            // No title, no app: the window is the user's.
+            _log.Information("Back-to-it after a {Trigger}, {Minutes} min in the window before it", resume.Resume!.Trigger,
+                (int)resume.Length.TotalMinutes);
+            _notifier.Show(resume);
         }
 
         if (blockEnd is not null)
@@ -653,7 +715,7 @@ public sealed class NudgeService : IDisposable
     {
         if (nowUtc - _microphoneCheckedUtc >= MicrophoneCheckEvery || nowUtc < _microphoneCheckedUtc)
         {
-            _isMicrophoneInUse = MicrophoneUsage.IsInUse();
+            _isMicrophoneInUse = _microphoneInUse();
             _microphoneCheckedUtc = nowUtc;
         }
         return _isMicrophoneInUse;
@@ -722,6 +784,12 @@ public sealed class NudgeService : IDisposable
             if (activation.Kind == NudgeKind.AwayReturn)
             {
                 HandleAwayResponse(activation);
+                return;
+            }
+
+            if (activation.Kind == NudgeKind.Resume)
+            {
+                HandleResumeResponse(activation);
                 return;
             }
 
@@ -860,11 +928,27 @@ public sealed class NudgeService : IDisposable
             lock (_lock) shown = _away.Consider(nudge, known);
 
             if (shown is not null)
+            {
                 _notifier.Show(shown);
-            else if (known is not null)
-                // Minutes only: what the time was is the user's.
-                _log.Information("Away question not asked: {Recorded} of {Minutes} min already recorded",
-                    known.RecordedSeconds / 60, (int)nudge.Length.TotalMinutes);
+                return;
+            }
+
+            // Without an answer, a null means a newer question replaced this one: nothing of this one's is shown.
+            if (known is null) return;
+
+            // Minutes only: what the time was is the user's.
+            _log.Information("Away question not asked: {Recorded} of {Minutes} min already recorded",
+                known.RecordedSeconds / 60, (int)nudge.Length.TotalMinutes);
+
+            // The question is settled, but the window the user was in before leaving still gets its own toast (prompt 28).
+            Nudge? detached;
+            lock (_lock) detached = _backToIt.Detach(nudge.Id, DateTime.UtcNow);
+            if (detached is not null)
+            {
+                _log.Information("Back-to-it after a {Trigger}, {Minutes} min in the window before it", detached.Resume!.Trigger,
+                    (int)detached.Length.TotalMinutes);
+                _notifier.Show(detached);
+            }
         }
         catch (Exception ex)
         {
@@ -881,6 +965,13 @@ public sealed class NudgeService : IDisposable
     {
         AwayOutcome? outcome;
         lock (_lock) outcome = _away.Respond(activation.NudgeId, activation.Response, activation.Choice, DateTime.UtcNow);
+
+        // "Open thesis.docx" (prompt 28): the question is skipped — the press settled it above — and the window comes back.
+        if (activation.Response == NudgeResponse.BackToIt)
+        {
+            BackTo(activation);
+            return;
+        }
 
         if (outcome is null)
         {
@@ -907,6 +998,42 @@ public sealed class NudgeService : IDisposable
         {
             _log.Warning(ex, "Could not open the manual log");
         }
+    }
+
+    /// <summary>
+    /// A press on the resume's own toast: <b>Back to it</b> brings the window back, <b>Not now</b> only closes it, <b>Turn
+    /// off</b> switches the resume off (the away question stays on) and closes it.
+    /// </summary>
+    private void HandleResumeResponse(NudgeActivation activation)
+    {
+        if (activation.Response == NudgeResponse.TurnOff && _config.ResumeEnabled)
+        {
+            _config.ResumeEnabled = false;
+            _config.Save();
+            _log.Information("Back-to-it notices turned off from a notice");
+        }
+
+        BackTo(activation);
+    }
+
+    /// <summary>
+    /// Settles the resume a press came from and, for Back to it, brings its window to the front — on the UI thread, where a
+    /// press is handled. The window is checked again first: a handle reused by another app must not be raised. Logs say
+    /// whether it came, never which window.
+    /// </summary>
+    private void BackTo(NudgeActivation activation)
+    {
+        ResumeWindow? window;
+        lock (_lock) window = _backToIt.Respond(activation.Kind, activation.NudgeId, activation.Response, DateTime.UtcNow);
+
+        if (window is null)
+        {
+            _log.Debug("Back-to-it {NudgeId} on {Kind} answered: {Response}", activation.NudgeId, activation.Kind, activation.Response);
+            return;
+        }
+
+        var brought = _isWindowOpen(window) && _bringBack(window.Handle);
+        _log.Information("Back to it: the window {Outcome}", brought ? "came to the front" : "is gone or kept from the front");
     }
 
     /// <summary>

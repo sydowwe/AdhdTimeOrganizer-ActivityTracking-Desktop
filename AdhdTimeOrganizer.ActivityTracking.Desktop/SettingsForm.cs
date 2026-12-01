@@ -39,6 +39,7 @@ public sealed class SettingsForm : Form
     private readonly CheckedListBox _chimeTargetsBox;
     private readonly TextBox _captureHotkeyBox;
     private readonly CheckBox _awayBox;
+    private readonly CheckBox _resumeBox;
     private readonly ComboBox[] _awayAnswerBoxes;
     private readonly Label _awayAnswersHint;
     private readonly Func<CancellationToken, Task<TrackerRead<TrackerActivities>>>? _loadActivities;
@@ -147,6 +148,10 @@ public sealed class SettingsForm : Form
         AddRow(nudges, "&Drift nudges:", _driftEnabledBox,
             "When your planner says one thing and your apps another. Apps without a mapping rule don't count either way.");
         AddRow(nudges, "&Off plan, nudge after (min):", _driftAfterBox, "At most once per planned block.");
+
+        _resumeBox = new CheckBox { Text = "On", Checked = config.ResumeEnabled, AutoSize = true };
+        AddRow(nudges, "Back to &what you were doing:", _resumeBox,
+            "After a call of 10 minutes or more, 15 minutes to 4 hours away, or a break you took from a nudge: one notice naming the window you spent most of the half hour before in, with a button that brings it back. After an absence it rides on the away question. The title never leaves this PC.");
 
         // The checkboxes carry their own mnemonics; the label only groups them, so it names each in full.
         AddRow(nudges, "Stay quiet while:", _quietFullscreenBox, null, "Stay quiet while full screen or presenting");
@@ -469,6 +474,7 @@ public sealed class SettingsForm : Form
         _config.BlockEndEnabled = _blockEndBox.Checked;
         _config.BlockEndBlocks = (RampBlocks)_blockEndBlocksBox.SelectedIndex;
         _config.AwayReturnEnabled = _awayBox.Checked;
+        _config.ResumeEnabled = _resumeBox.Checked;
         _config.AwayAnswers = _awayAnswerBoxes
             .Select(b => b.SelectedItem as ActivityItem)
             .OfType<ActivityItem>()

@@ -133,6 +133,8 @@ public class NativeSmokeTests
         Assert.NotEqual(0u, Win32.GetCurrentThreadId());
         Assert.False(Win32.IsWindow(nint.Zero));
         Assert.False(Win32.BringToFront(nint.Zero));
+        Assert.False(Win32.BringBack(nint.Zero)); // "Back to it" (prompt 28)
+        Assert.False(Win32.ShowWindow(nint.Zero, 9));
         Assert.All(ForegroundEvents.RecentForeignForegrounds(), h => Assert.NotEqual(nint.Zero, h));
     }
 

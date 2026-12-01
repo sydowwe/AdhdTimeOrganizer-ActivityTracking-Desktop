@@ -33,6 +33,10 @@ internal static class NudgeToast
             .AddText(title)
             .AddText(body);
 
+        // The window the user was in before leaving rides on the away question (prompt 28): a third line, and its button last.
+        if (nudge is { Kind: NudgeKind.AwayReturn, Away.Resume: { } awayResume })
+            builder.AddText(AwayResumeLine(awayResume));
+
         if (nudge.Kind == NudgeKind.BreakOver)
         {
             // A reminder stays on screen until answered: the point is to catch someone who drifted off.
@@ -84,6 +88,17 @@ internal static class NudgeToast
             for (var i = 0; i < answers.Count; i++)
                 builder.AddButton(Button(AnswerLabel(answers[i].Name), nudge, NudgeResponse.AwayAnswer, i));
             builder.AddButton(Button("Something else", nudge, NudgeResponse.SomethingElse));
+            // The fifth at most (two Settings answers, the planned block, Something else): skips the question, brings the window.
+            if (nudge.Away?.Resume is { } resume)
+                builder.AddButton(Button(AnswerLabel("Open " + ResumeName(resume.Window)), nudge, NudgeResponse.BackToIt));
+        }
+        else if (nudge.Kind == NudgeKind.Resume)
+        {
+            // A cue at the moment the thread is lost: long on screen, not a reminder — it is let go if not wanted (Expiration).
+            builder.SetDuration(AppNotificationDuration.Long)
+                .AddButton(Button("Back to it", nudge, NudgeResponse.BackToIt))
+                .AddButton(Button("Not now", nudge, NudgeResponse.NotNow))
+                .AddButton(Button("Turn off", nudge, NudgeResponse.TurnOff));
         }
         else if (nudge.Kind == NudgeKind.UploadHealth)
         {
@@ -129,6 +144,8 @@ internal static class NudgeToast
             notification.Expiration = new DateTimeOffset(DateTime.SpecifyKind(blockEnd.EndsUtc, DateTimeKind.Utc));
         if (nudge is { Kind: NudgeKind.AwayReturn, Away: { } away } && away.ToUtc + AwayReturnPolicy.AnswerFor > DateTime.UtcNow)
             notification.Expiration = new DateTimeOffset(DateTime.SpecifyKind(away.ToUtc + AwayReturnPolicy.AnswerFor, DateTimeKind.Utc));
+        if (nudge.Kind == NudgeKind.Resume)
+            notification.Expiration = DateTimeOffset.Now + ResumePolicy.AnswerFor;
         return notification;
     }
 
@@ -160,6 +177,7 @@ internal static class NudgeToast
         NudgeKind.TimeChime => ($"{FormatLength(nudge.Length)} on {nudge.AppName}", "A time check, nothing more."),
         NudgeKind.BlockEnd when nudge.BlockEnd is { } blockEnd => BlockEndText(blockEnd),
         NudgeKind.AwayReturn when nudge.Away is { } away => AwayText(away),
+        NudgeKind.Resume when nudge.Resume is { } resume => ResumeText(resume),
         NudgeKind.UploadHealth when nudge.Upload is { } upload => UploadText(upload),
         NudgeKind.RecordingHealth when nudge.Recording is { } recording => RecordingText(recording),
         NudgeKind.UnmappedReview when nudge.Review is { } review => UnmappedReviewPolicy.Text(review),
@@ -233,6 +251,49 @@ internal static class NudgeToast
         return ($"Away {FormatLength(away.ToUtc - away.FromUtc)} — what was it?",
             string.Join(" · ", parts) + ". One click files it in your history.");
     }
+
+    /// <summary>A window title on a toast is cut to this many characters: the title line wraps once at most.</summary>
+    internal const int MaxResumeTitle = 60;
+
+    /// <summary>
+    /// "Before the call: thesis.docx" over "Word, 25 min. One click brings it back." A window under a hide-title rule is named
+    /// by its app alone — "Before the call: Word" — and so is one whose title is just the app's name.
+    /// </summary>
+    private static (string Title, string Body) ResumeText(ResumeDetails resume)
+    {
+        var window = resume.Window;
+        var before = resume.Trigger switch
+        {
+            ResumeTrigger.Call => "Before the call",
+            ResumeTrigger.Break => "Before the break",
+            _ => "Before you left"
+        };
+        var stay = FormatLength(resume.Stay);
+        return ($"{before}: {ResumeName(window)}",
+            (ShowsTitle(window) ? $"{window.AppName}, {stay}." : $"{stay}.") + " One click brings it back.");
+    }
+
+    /// <summary>The away question's third line: "Before you left: thesis.docx (Word), 25 min", or "… Word, 25 min" for a hidden title.</summary>
+    private static string AwayResumeLine(ResumeDetails resume)
+    {
+        var window = resume.Window;
+        var stay = FormatLength(resume.Stay);
+        return ShowsTitle(window)
+            ? $"Before you left: {ResumeName(window)} ({window.AppName}), {stay}"
+            : $"Before you left: {window.AppName}, {stay}";
+    }
+
+    /// <summary>The window as a toast names it: its title, cut, unless the title is hidden or only repeats the app's name.</summary>
+    internal static string ResumeName(ResumeWindow window)
+    {
+        if (!ShowsTitle(window)) return window.AppName;
+        var title = window.Title.Trim();
+        return title.Length > MaxResumeTitle ? title[..(MaxResumeTitle - 1)].TrimEnd() + "…" : title;
+    }
+
+    private static bool ShowsTitle(ResumeWindow window) =>
+        !window.TitleHidden && !string.IsNullOrWhiteSpace(window.Title)
+                            && !string.Equals(window.Title.Trim(), window.AppName, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// An activity's name as a button label. The SDK writes a label into a single-quoted XML attribute unescaped (see

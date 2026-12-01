@@ -117,6 +117,12 @@ internal static partial class Win32
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool IsWindow(nint hWnd);
 
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool ShowWindow(nint hWnd, int nCmdShow);
+
+    private const int SW_RESTORE = 9;
+
     /// <summary>An HRESULT: 0 on success. A null name leaves that part of the theme as it was.</summary>
     [LibraryImport("uxtheme.dll", StringMarshalling = StringMarshalling.Utf16)]
     internal static partial int SetWindowTheme(nint hWnd, string? pszSubAppName, string? pszSubIdList);
@@ -245,6 +251,17 @@ internal static partial class Win32
         AttachThreadInput(ownThread, frontThread, true);
         try { return SetForegroundWindow(hWnd); }
         finally { AttachThreadInput(ownThread, frontThread, false); }
+    }
+
+    /// <summary>
+    /// "Back to it" (prompt 28): the window the user was in before an interruption, restored if it was minimised since, then
+    /// brought to the front as <see cref="BringToFront"/> does.
+    /// </summary>
+    public static bool BringBack(nint hWnd)
+    {
+        if (hWnd == nint.Zero || !IsWindow(hWnd)) return false;
+        if (IsIconic(hWnd)) ShowWindow(hWnd, SW_RESTORE);
+        return BringToFront(hWnd);
     }
 
     public static int GetWindowProcessId(nint hWnd)

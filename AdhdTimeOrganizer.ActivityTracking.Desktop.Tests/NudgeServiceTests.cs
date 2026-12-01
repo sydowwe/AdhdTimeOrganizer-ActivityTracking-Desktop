@@ -39,6 +39,9 @@ public sealed class NudgeServiceTests : IDisposable
     private int _resumes;
     private int _captureBoxes;
     private readonly List<PlannedBlock> _stopNoteBoxes = [];
+    private bool _microphone; // the fake microphone: held while true
+    private readonly HashSet<nint> _closedWindows = [];
+    private readonly List<nint> _broughtBack = [];
 
     private DateTime _start = DateTime.UtcNow.AddHours(-2);
     private AppConfig _config = null!; // the latest Create()'s
@@ -760,6 +763,124 @@ public sealed class NudgeServiceTests : IDisposable
         Assert.Single(notifier.Shown);
     }
 
+    // ---- back to what you were doing (prompt 28) ---------------------------
+
+    private const nint ThesisWindow = 101;
+    private static readonly ActivitySample ThesisDoc = new() { ProcessName = "WINWORD", WindowTitle = "thesis.docx", ProductName = "Word" };
+    private static readonly ActivitySample TeamsChat = new() { ProcessName = "ms-teams", WindowTitle = "Chat", ProductName = "Microsoft Teams" };
+
+    /// <summary>
+    /// The poll loop's window and the microphone reach the policy: at the end of a call, the window worked in before it is named,
+    /// and Back to it brings that window — checked open again first — to the front.
+    /// </summary>
+    [Fact]
+    public void AtTheEndOfACall_TheWindowBeforeItIsOffered_AndBackToItBringsIt()
+    {
+        var (service, notifier, _) = Create();
+        var t = DateTime.UtcNow.AddMinutes(-30);
+        t = InFront(service, t, ThesisDoc, ThesisWindow, 15);
+
+        _microphone = true;
+        t = InFront(service, t, TeamsChat, 303, 12, callApps: ["ms-teams"]);
+        _microphone = false;
+        InFront(service, t, TeamsChat, 303, 1);
+
+        var shown = Assert.Single(notifier.Shown);
+        Assert.Equal(NudgeKind.Resume, shown.Kind);
+        Assert.Equal((ResumeTrigger.Call, ThesisWindow, TimeSpan.FromMinutes(15)), (shown.Resume!.Trigger, shown.Resume.Window.Handle, shown.Resume.Stay));
+
+        service.OnActivated(new NudgeActivation(NudgeKind.Resume, shown.Id, NudgeResponse.BackToIt));
+
+        Assert.Equal([ThesisWindow], _broughtBack);
+    }
+
+    /// <summary>A window closed between the toast and the press is not raised — its handle may be another window's by then.</summary>
+    [Fact]
+    public void BackToIt_OnAWindowClosedSince_BringsNothing()
+    {
+        var (service, notifier, _) = Create();
+        var t = DateTime.UtcNow.AddMinutes(-30);
+        t = InFront(service, t, ThesisDoc, ThesisWindow, 15);
+        _microphone = true;
+        t = InFront(service, t, TeamsChat, 303, 12, callApps: ["ms-teams"]);
+        _microphone = false;
+        InFront(service, t, TeamsChat, 303, 1);
+
+        _closedWindows.Add(ThesisWindow);
+        service.OnActivated(new NudgeActivation(NudgeKind.Resume, Assert.Single(notifier.Shown).Id, NudgeResponse.BackToIt));
+
+        Assert.Empty(_broughtBack);
+    }
+
+    /// <summary>
+    /// After an absence the away question asks about, one toast: the window rides on the question, and its "Open …" brings
+    /// the window back and answers nothing.
+    /// </summary>
+    [Fact]
+    public async Task AfterAnAbsence_TheWindowRidesOnTheAwayQuestion()
+    {
+        var (service, notifier, _) = Create();
+        var left = DateTime.UtcNow.AddMinutes(-40);
+        await AwayFrom(service, InFront(service, left.AddMinutes(-20), ThesisDoc, ThesisWindow, 20), minutes: 35);
+
+        var away = Assert.Single(notifier.Shown);
+        Assert.Equal(NudgeKind.AwayReturn, away.Kind);
+        Assert.Equal(ThesisWindow, away.Away!.Resume!.Window.Handle);
+
+        service.OnActivated(new NudgeActivation(NudgeKind.AwayReturn, away.Id, NudgeResponse.BackToIt));
+
+        Assert.Equal([ThesisWindow], _broughtBack);
+        Assert.Empty(_awayAnswers);
+    }
+
+    /// <summary>The server already held the absence, so the question is settled without a toast: the window gets its own.</summary>
+    [Fact]
+    public async Task AfterAnAbsenceTheServerAlreadyHolds_TheWindowGetsItsOwnToast()
+    {
+        var (service, notifier, _) = Create();
+        _awayKnown = new AwayKnown { RecordedSeconds = 35 * 60 };
+        var left = DateTime.UtcNow.AddMinutes(-40);
+
+        await AwayFrom(service, InFront(service, left.AddMinutes(-20), ThesisDoc, ThesisWindow, 20), minutes: 35);
+
+        var shown = Assert.Single(notifier.Shown);
+        Assert.Equal((NudgeKind.Resume, ResumeTrigger.Away), (shown.Kind, shown.Resume!.Trigger));
+    }
+
+    [Fact]
+    public void TurnOff_OnAResume_TurnsOffOnlyIt_AndSavesIt()
+    {
+        var (service, notifier, _) = Create();
+        service.ShowTest(NudgeKind.Resume);
+
+        service.OnActivated(new NudgeActivation(NudgeKind.Resume, Assert.Single(notifier.Shown).Id, NudgeResponse.TurnOff));
+
+        Assert.False(_config.ResumeEnabled);
+        Assert.True(_config.AwayReturnEnabled);
+        Assert.False(JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(_config.FilePath))!.ResumeEnabled);
+        Assert.Empty(_broughtBack);
+    }
+
+    /// <summary>Polls a minute apart with <paramref name="sample"/> in front as <paramref name="handle"/>; the next poll's time.</summary>
+    private static DateTime InFront(NudgeService service, DateTime from, ActivitySample sample, nint handle, int minutes,
+        IReadOnlyCollection<string>? callApps = null)
+    {
+        for (var m = 0; m < minutes; m++)
+            service.OnPoll(from.AddMinutes(m), TimeSpan.FromMinutes(2), isLocked: false, isPresent: true, sample,
+                foregroundHandle: handle, callApps: callApps);
+        return from.AddMinutes(minutes);
+    }
+
+    /// <summary>Gone from <paramref name="left"/> for <paramref name="minutes"/>, back with the Teams chat in front; waits for the away toast.</summary>
+    private static async Task AwayFrom(NudgeService service, DateTime left, int minutes)
+    {
+        var gap = TimeSpan.FromMinutes(2);
+        service.OnPoll(left, gap, isLocked: false, isPresent: false, null, awayFromUtc: left);
+        for (var m = 1; m < minutes; m++) service.OnPoll(left.AddMinutes(m), gap, isLocked: false, isPresent: false, null);
+        service.OnPoll(left.AddMinutes(minutes), gap, isLocked: false, isPresent: true, TeamsChat, foregroundHandle: 303);
+        await service.AwayShown;
+    }
+
     // ---- helpers ---------------------------------------------------------
 
     /// <summary>
@@ -833,7 +954,14 @@ public sealed class NudgeServiceTests : IDisposable
                 lock (_awayReads) _awayReads.Add((fromUtc, toUtc));
                 return Task.FromResult(_awayKnown);
             },
-            noteStop: _stopNoteBoxes.Add);
+            noteStop: _stopNoteBoxes.Add,
+            microphoneInUse: () => _microphone,
+            isWindowOpen: w => !_closedWindows.Contains(w.Handle),
+            bringBack: h =>
+            {
+                _broughtBack.Add(h);
+                return true;
+            });
         _services.Add(service);
         return (service, notifier, opened);
     }

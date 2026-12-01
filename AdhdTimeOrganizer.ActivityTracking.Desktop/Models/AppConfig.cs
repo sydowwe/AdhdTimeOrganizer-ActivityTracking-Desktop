@@ -222,6 +222,14 @@ public sealed class AppConfig
     /// </summary>
     public List<AwayChoice> AwayAnswers { get; set; } = [];
 
+    // ── Back to what you were doing (see ResumePolicy) ────────────────────────
+
+    /// <summary>
+    /// "Before the call: thesis.docx — back to it?" at the end of a call, an absence or a break the user started, with a button
+    /// that brings the window back (prompt 28). On by default, like the away question. The window's title never leaves this PC.
+    /// </summary>
+    public bool ResumeEnabled { get; set; } = true;
+
     // ── Time chime (see ChimeSchedule) ────────────────────────────────────────
 
     /// <summary>
