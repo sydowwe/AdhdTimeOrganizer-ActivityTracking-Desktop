@@ -60,6 +60,7 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
 | `Services/StopNote.cs` | **Pure** "where I stopped" (prompt 27): what is queued, the block the tray offers it for, how a note is shown and cut, the box's "stopped at" text, what each answer means |
 | `Services/CaptureFocus.cs`, `Services/HotkeyChord.cs` | **Pure** capture-box rules (where focus goes back, what the tracker credits while it is open, the plan line) and the hotkey as written in Settings ("Win+Alt+N") |
 | `CaptureForm.cs`, `Native/GlobalHotkey.cs`, `Native/CaptureBoxHandles.cs` | The one-line capture box, the `RegisterHotKey` window that opens it, and the handles the poll loop reads to stand the box in for the work |
+| `Services/MapWindow.cs`, `MapWindowForm.cs`, `Models/MapWindowModels.cs` | "This is…" (prompt 29): **pure** what is offered for the window in front, the rule each choice writes, the tray's line, the picker's order and search, what each answer means; the picker; the two wire models |
 | `Services/DiagnosticsReport.cs` | **Pure** text of the tray's "Copy diagnostics" (state, settings as counts, scrubbed log tail) and the log-tail reader |
 | `Services/NudgeService.cs` | Feeds polls to the policy, checks quiet conditions, shows and withdraws toasts, handles button presses |
 | `Services/NudgeNotifier.cs`, `NudgeToast.cs` | Windows App SDK notifications: registration, toast text and buttons, parsing a press |
@@ -605,8 +606,8 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
 - **The tracker decides nothing about mapping.** The evening moment is the server's (`GET /api/tracker/evening-shutdown-moment`,
   the same instant the phone uses and the evening-shutdown push sweeps with); what is unmapped, which apps are worth
   naming and whether to ask at all is `GET …/desktop/unmapped`'s, and **an empty `apps` list is the server's "don't
-  ask"** — no threshold is repeated here. The review itself is the web app's: the tracker's token must not write rules, and a
-  browser (`isBrowser`) is mapped by title there, not by process.
+  ask"** — no threshold is repeated here. The review itself is the web app's; the tracker's token writes no rule but the two
+  shapes of "This is…" (below), and a browser (`isBrowser`) is mapped by title, never by process, in both.
 - **One look per evening.** `UnmappedReviewStore` keeps the last handled moment, marked whether the evening ended in an
   invite or in nothing to say, so neither a restart nor a second pass asks again. A moment more than 3 h old
   (`UnmappedReviewPolicy.Window`) is missed, not late. **The server names the evening just gone beside the next**
@@ -666,6 +667,37 @@ The server is the sibling repo `../AdhdTimeOrganizer` (Tracking slice:
   `DriftPolicy.FreshFor` old at most — a started block before a merely planned one — and is absent otherwise.
 - **The drift toast's fifth button** (the most a toast takes) opens the box and settles the block like Back to it
   (`NudgeResponse.Capture`).
+
+### This is… (map the window in front)
+- **Why** (prompt 29, ideas B3): drift, the chime, the tray's "now" and History read the server's mapping, and unmapped time is
+  invisible to all of them until the evening review, when "Google Chrome, 1 h 10" has to be reconstructed. In the moment the user
+  knows what it is.
+- **Where.** The tray's **This is…**, under the status line, about the window the menu was opened over (the newest real window of
+  another process, `CaptureFocus.PickReturnTarget`, as for the capture box), and an optional global hotkey
+  (`AppConfig.MapWindowHotkey`, **empty by default**, Settings' "This is… hotkey", a second `GlobalHotkey`; the same chord as the
+  capture hotkey is refused) about the window in front. Signed out it says so and does nothing.
+- **The server decides what the window maps to** (decided 2026-12-01). `ActivityTrackerService.DescribeForMapping` builds the window
+  as it would be uploaded — normalized, through the local privacy rules (a `PrivacyFilter` of its own: the poll loop's is not
+  thread-safe), an untitled window under its app's name — and `POST /api/tracker/desktop/window` answers `{ target, mappedTo,
+  isBrowser, siteName }` from the server's matcher. The port never says what a window maps to; the heartbeat's `resolution` is
+  per minute, not per window. Asked each time the menu opens (the item says "This is…" until the answer turns it into "This is…
+  (Chrome)", "Word → Thesis" greyed, or hides it; an answer from an earlier opening is dropped) and again when the picker opens.
+- **What is offered** (`MapWindow.Decide`): an app → its exact process; a browser → **every page of the site** (`Contains` on the
+  server's `siteName`, the default) or **only this page** (`Exact` on the title), never the process. Nothing for a window a local
+  rule keeps off the record (not even asked about), a server ignore rule, one already mapped (says to what), a browser whose title
+  a local rule hides (no process rule for a browser, and the hidden title names no page), or a server without the route (404 →
+  the item hides). A hidden title on an app still offers its process. **No Ignore** here (a privacy act: the Privacy form or the
+  web) and **no backfill**: a rule maps from now on, like the review page (both decided 2026-12-01).
+- **The picker** (`MapWindowForm`): a tool window like the capture box, one at a time, Enter maps, Esc cancels, the keyboard goes
+  back to the window. The list is `GET …/desktop/activities`, the likely ones first (`MapWindow.Suggested`: the planned block
+  covering now, today's busiest activities here, the away answers), searchable by every word, case and accents aside. The write is
+  `POST /api/tracker/desktop/rules` (`MapWindowRequest`: `processName`, `windowTitle`, `titleMatch`, `activityId`); `MapWindow.Classify`:
+  409 a rule with that pattern exists (maybe switched off), 404 the activity is gone, 400 a shape the server refuses, anything else
+  "nothing was saved, try again". Nothing is queued or retried: the user is looking at it.
+- **After a write** the tray's balloon says "Chrome · Gmail → Thesis" and `RefreshRulesNow` marks the rules stale
+  (`TrackerRules.MarkStale`), so the before-upload filter downloads them for the very next window it sends instead of within 5 min.
+- **Pinned** as `windowRequest`, `window`, `mapWindowRequest`, `windowMapped` in `DesktopTrackerWire.samples.json`. Logs carry the
+  status, the rule id and the shape (`Contains` / `Exact` / process), never a title, an app or an activity's name.
 
 ### Where I stopped
 - **Why** (prompt 27, ideas B1): what is lost between two blocks of the same activity is the thread — the first minutes of the

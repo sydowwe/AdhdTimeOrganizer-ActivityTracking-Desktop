@@ -258,6 +258,14 @@ public sealed class AppConfig
     /// </summary>
     public string CaptureHotkey { get; set; } = Services.HotkeyChord.Default;
 
+    // ── This is… (see MapWindow) ──────────────────────────────────────────────
+
+    /// <summary>
+    /// The global hotkey that opens "This is…" for the window in front (prompt 29), written like <see cref="CaptureHotkey"/>.
+    /// Empty — the default — leaves it off; the tray's "This is…" works either way. An older build ignores the field.
+    /// </summary>
+    public string MapWindowHotkey { get; set; } = "";
+
     // ── Upload problems (see UploadHealthPolicy) ──────────────────────────────
 
     /// <summary>
@@ -531,6 +539,7 @@ public sealed class AppConfig
         if (string.IsNullOrWhiteSpace(ApiBaseUrl)) { ApiBaseUrl = defaults.ApiBaseUrl; reset++; }
         if (string.IsNullOrWhiteSpace(WebAppUrl)) { WebAppUrl = defaults.WebAppUrl; reset++; }
         if (CaptureHotkey is null) { CaptureHotkey = defaults.CaptureHotkey; reset++; }
+        if (MapWindowHotkey is null) { MapWindowHotkey = defaults.MapWindowHotkey; reset++; }
 
         if (!Enum.IsDefined(StartRampBlocks)) { StartRampBlocks = defaults.StartRampBlocks; reset++; }
         if (!Enum.IsDefined(BlockEndBlocks)) { BlockEndBlocks = defaults.BlockEndBlocks; reset++; }

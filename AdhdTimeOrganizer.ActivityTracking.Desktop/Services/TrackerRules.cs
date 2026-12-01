@@ -68,6 +68,16 @@ public sealed class TrackerRules
         lock (_lock) _checkedUtc = utcNow;
     }
 
+    /// <summary>
+    /// A rule was just written from here ("This is…", prompt 29): the next pass downloads at once instead of within 5 min. What is
+    /// held stays known, so the pass is not held for it.
+    /// </summary>
+    public void MarkStale()
+    {
+        lock (_lock)
+            if (_checkedUtc is not null) _checkedUtc = DateTime.MinValue;
+    }
+
     /// <summary>The rules belong to a user on a server; a sign-out or a new server URL forgets them.</summary>
     public void Clear()
     {

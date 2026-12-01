@@ -442,8 +442,8 @@ public sealed class AppConfigLoadTests : IDisposable
 
         config.Save();
         var written = JsonDocument.Parse(File.ReadAllText(_path)).RootElement.EnumerateObject().Select(p => p.Name).ToHashSet();
-        Assert.Equal(["AwayAnswers", "AwayReturnEnabled", "BlockEndBlocks", "BlockEndEnabled", "PauseRemindersEnabled", "PausedSinceUtc",
-                "ResumeEnabled"],
+        Assert.Equal(["AwayAnswers", "AwayReturnEnabled", "BlockEndBlocks", "BlockEndEnabled", "MapWindowHotkey", "PauseRemindersEnabled",
+                "PausedSinceUtc", "ResumeEnabled"],
             written.Except(keys121).Order(StringComparer.Ordinal));
         Assert.Empty(keys121.Except(written));
     }

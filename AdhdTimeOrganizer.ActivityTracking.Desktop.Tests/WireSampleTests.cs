@@ -219,6 +219,30 @@ public class WireSampleTests
         Assert.Equal([new AwayPhoneApp("YouTube", 900), new AwayPhoneApp("Instagram", 300)], known.PhoneApps);
     }
 
+    /// <summary>
+    /// "This is…" (prompt 29): both requests written exactly as the samples, which the server checks bind — a renamed
+    /// <c>titleMatch</c> is a 400 for every page rule, a renamed <c>windowTitle</c> in the lookup reads every page as untitled.
+    /// </summary>
+    [Fact]
+    public void TheWindowRequests_AreWrittenAsTheSamples()
+    {
+        var lookup = JsonSerializer.SerializeToNode(new WindowLookupRequest("chrome", "Google Chrome", "Inbox - Gmail"));
+        var map = JsonSerializer.SerializeToNode(new MapWindowRequest("chrome", "Gmail", MapWindow.Contains, 21));
+
+        Assert.True(JsonNode.DeepEquals(Samples.Value["windowRequest"], lookup), lookup?.ToJsonString());
+        Assert.True(JsonNode.DeepEquals(Samples.Value["mapWindowRequest"], map), map?.ToJsonString());
+    }
+
+    [Fact]
+    public void TheWindowSamples_ReadThroughTheTrackerModels()
+    {
+        var window = Samples.Value["window"]!.Deserialize<WindowLookup>();
+        var mapped = Samples.Value["windowMapped"]!.Deserialize<WindowMapped>();
+
+        Assert.Equal(new WindowLookup { Target = null, MappedTo = null, IsBrowser = true, SiteName = "Gmail" }, window);
+        Assert.Equal((5L, "Meetings"), (mapped!.RuleId, mapped.MappedTo));
+    }
+
     [Fact]
     public void TheCapturedSample_ReadsThroughTheTrackerModels()
     {
@@ -238,6 +262,8 @@ public class WireSampleTests
     [InlineData("awayRecorded", typeof(AwayRecorded))]
     [InlineData("awayKnown", typeof(AwayKnown))]
     [InlineData("stopNoteRefused", typeof(StopNoteProblem))]
+    [InlineData("window", typeof(WindowLookup))]
+    [InlineData("windowMapped", typeof(WindowMapped))]
     public void TheTrackerModels_HaveEveryFieldTheServerSends(string sample, Type model)
     {
         var node = Samples.Value[sample]!;

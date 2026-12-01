@@ -38,6 +38,7 @@ public sealed class SettingsForm : Form
     private readonly CheckBox _chimeDistractionsBox;
     private readonly CheckedListBox _chimeTargetsBox;
     private readonly TextBox _captureHotkeyBox;
+    private readonly TextBox _mapHotkeyBox;
     private readonly CheckBox _awayBox;
     private readonly CheckBox _resumeBox;
     private readonly ComboBox[] _awayAnswerBoxes;
@@ -124,6 +125,10 @@ public sealed class SettingsForm : Form
         _captureHotkeyBox = new HotkeyBox { Text = config.CaptureHotkey, Width = 160 };
         AddRow(general, "Capture &hotkey:", _captureHotkeyBox,
             $"Opens a one-line box that parks a thought on your capture list. Press the keys here, or type them like {HotkeyChord.Default} or Ctrl+Shift+F9; empty turns it off. The tray menu's \"Capture a thought…\" works either way.");
+
+        _mapHotkeyBox = new HotkeyBox { Text = config.MapWindowHotkey, Width = 160 };
+        AddRow(general, "&This is… hotkey:", _mapHotkeyBox,
+            "Maps the window in front to an activity, from now on: an app as a whole, a browser page by its site. Off while empty, which it is until you set it. The tray menu's \"This is…\" works either way.");
 
         // Nudges: hyperfocus, drift, and when every nudge holds back.
         _nudgesEnabledBox = new CheckBox { Text = "On", Checked = config.HyperfocusNudgesEnabled, AutoSize = true };
@@ -452,9 +457,25 @@ public sealed class SettingsForm : Form
             return;
         }
 
+        var mapHotkeyText = _mapHotkeyBox.Text.Trim();
+        var mapHotkey = HotkeyChord.TryParse(mapHotkeyText);
+        if (mapHotkeyText.Length > 0 && mapHotkey is null)
+        {
+            ShowError(_mapHotkeyBox,
+                "\"This is…\" hotkey: Ctrl, Alt or Win (and Shift if you like) with a letter, a digit, F1–F24 or Space, like Win+Alt+M.");
+            return;
+        }
+
+        if (hotkey is not null && mapHotkey is not null && hotkey.ToString() == mapHotkey.ToString())
+        {
+            ShowError(_mapHotkeyBox, "\"This is…\" hotkey: the capture hotkey already uses these keys. Pick others.");
+            return;
+        }
+
         _config.ApiBaseUrl = url;
         _config.WebAppUrl = webAppUrl;
         _config.CaptureHotkey = hotkey?.ToString() ?? "";
+        _config.MapWindowHotkey = mapHotkey?.ToString() ?? "";
         _config.PollIntervalMs = (int)_pollIntervalBox.Value;
         _config.IdleThresholdSeconds = (int)_idleThresholdBox.Value;
         _config.MaxPassiveIdleMinutes = (int)_passiveIdleBox.Value;

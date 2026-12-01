@@ -295,6 +295,29 @@ public sealed class SendLoopTests : IDisposable
         Assert.Equal((DateTime.MaxValue, since), (saved.PausedUntilUtc!.Value, saved.PausedSinceUtc!.Value));
     }
 
+    /// <summary>
+    /// "This is…" (prompt 29) wrote a rule: the before-upload filter downloads the rules for the very next window it sends, not
+    /// within the 5-minute interval — and only that once; the window after waits the interval again.
+    /// </summary>
+    [Fact]
+    public async Task ARuleWrittenHere_RefreshesTheRulesForTheNextWindow()
+    {
+        Queue(("code", 40));
+        using var tracker = Start();
+        await WaitFor(tracker, s => s.PendingWindows == 0);
+        Assert.Equal(1, _server.RulesRequests);
+
+        QueueAt(_windowStart.AddMinutes(1), ("code", 40));
+        tracker.RefreshRulesNow();
+        await WaitFor(tracker, s => s.PendingWindows == 0);
+        Assert.Equal(2, _server.RulesRequests);
+
+        QueueAt(_windowStart.AddMinutes(2), ("code", 40));
+        tracker.RequestSend();
+        await WaitFor(tracker, s => s.PendingWindows == 0);
+        Assert.Equal(2, _server.RulesRequests);
+    }
+
     // ---- helpers ---------------------------------------------------------
 
     /// <summary>What the poll loop does with a finished window: to the outbox, and into today's total.</summary>
@@ -431,6 +454,9 @@ public sealed class SendLoopTests : IDisposable
     private sealed class FakeServer : HttpMessageHandler
     {
         private int _coverageRequests;
+        private int _rulesRequests;
+
+        public int RulesRequests => Volatile.Read(ref _rulesRequests);
 
         public HttpStatusCode HeartbeatStatus { get; set; } = HttpStatusCode.OK;
 
@@ -463,6 +489,7 @@ public sealed class SendLoopTests : IDisposable
                     return Json("""{ "accessToken": "access", "refreshToken": "refresh-2" }""");
 
                 case "/api/tracker/desktop/rules":
+                    Interlocked.Increment(ref _rulesRequests);
                     return Json("""[ { "id": 1, "processName": "ignored", "processNameMatchType": "Exact", "isIgnored": true } ]""");
 
                 case "/api/tracker/desktop/heartbeat":

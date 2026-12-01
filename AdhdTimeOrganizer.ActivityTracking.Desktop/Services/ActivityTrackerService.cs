@@ -86,6 +86,7 @@ public sealed class ActivityTrackerService : IDisposable
     private readonly Lock _lock = new();
     private readonly ActivityRecorder _recorder;
     private readonly PrivacyFilter _privacy = new();      // poll loop only
+    private readonly PrivacyFilter _mappingPrivacy = new(); // UI thread only: "This is…"
     private readonly TrackerRules _trackerRules = new();      // filtered on the send loop only
     private readonly UnmappedReviewService _review;       // ticked on the send loop only
     private readonly PauseKeepAlive _keepAlive = new();   // send loop only
@@ -717,6 +718,33 @@ public sealed class ActivityTrackerService : IDisposable
         CaptureFocus.StandIn(Win32.GetForegroundWindow(), CaptureBoxHandles.Box, CaptureBoxHandles.ReturnTo,
             isOwn: hWnd => Win32.GetWindowProcessId(hWnd) == OwnPid,
             before: () => CaptureFocus.PickReturnTarget(ForegroundEvents.RecentForeignForegrounds(), Win32.IsRealWindow));
+
+    /// <summary>
+    /// The window "This is…" is about (prompt 29), as it would be uploaded: normalized, then through the local privacy rules —
+    /// with a filter of its own, since the poll loop's is not thread-safe and this runs on the UI thread. Null when the handle is
+    /// gone or its process can't be read. The raw title goes no further than here.
+    /// </summary>
+    public WindowInFront? DescribeForMapping(nint hWnd)
+    {
+        if (hWnd == nint.Zero) return null;
+        var process = ProcessInfoCache.GetForWindow(hWnd, out _);
+        if (process is null) return null;
+
+        var rawTitle = Win32.GetWindowTitle(hWnd);
+        var normalized = WindowTitleNormalizer.Normalize(process.ProcessName, process.ProductName, rawTitle);
+        var title = _mappingPrivacy.Apply(_config, process.ProcessName, process.ProductName, rawTitle, normalized);
+        return MapWindow.Describe(process.ProcessName, process.ProductName, title);
+    }
+
+    /// <summary>
+    /// A rule was written from here: the before-upload filter downloads the rules for the next window it sends — the pass starts
+    /// now — rather than within 5 minutes. (Rules are only fetched when there is something to send; they matter only then.)
+    /// </summary>
+    public void RefreshRulesNow()
+    {
+        _trackerRules.MarkStale();
+        RequestSend();
+    }
 
     /// <summary>This process: its windows are the tracker's own, never recorded (review L16).</summary>
     private static readonly int OwnPid = Environment.ProcessId;

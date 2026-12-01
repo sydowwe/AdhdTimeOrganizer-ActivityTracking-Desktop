@@ -61,6 +61,14 @@ public sealed class TrayApplicationContext : ApplicationContext
     private HotkeyRegistration _hotkeyState;
     private CaptureForm? _captureForm;
 
+    // "This is…" (prompt 29): the item, its optional hotkey, the picker, and the window the menu was opened over.
+    private readonly ToolStripMenuItem _mapWindowItem;
+    private readonly GlobalHotkey _mapHotkey;
+    private HotkeyRegistration _mapHotkeyState;
+    private MapWindowForm? _mapForm;
+    private (nint Handle, WindowInFront Window)? _menuWindow;
+    private int _menuLookups;
+
     /// <summary>Sign-in, Settings or Privacy, whichever is open: never two, and no Exit under one (review L12).</summary>
     private readonly OpenDialog _dialog;
 
@@ -110,6 +118,13 @@ public sealed class TrayApplicationContext : ApplicationContext
             if (_currentBlock is { } block) OpenStopNote(block);
         }) { Visible = false };
         _lastTimeItem = new ToolStripMenuItem("") { Enabled = false, Visible = false };
+        // "This is…" (prompt 29): about the window the menu was opened over, looked up when the menu opens.
+        _mapHotkey = new GlobalHotkey();
+        _mapHotkey.Pressed += OpenMapWindowFromHotkey;
+        _mapWindowItem = new ToolStripMenuItem("This is…", null, (_, _) =>
+        {
+            if (_menuWindow is { } target) OpenMapWindow(target.Handle, target.Window);
+        }) { Visible = false };
         // Thoughts the server refused stay on disk and are never sent again; this is how the user learns of them.
         _refusedCapturesItem = new ToolStripMenuItem("", null, (_, _) => OpenFolder(CaptureQueue.DefaultDirectory)) { Visible = false };
 
@@ -147,9 +162,14 @@ public sealed class TrayApplicationContext : ApplicationContext
 
         var contextMenu = _contextMenu = new ContextMenuStrip();
         // Windows' own startup settings can change it while the tracker runs.
-        contextMenu.Opening += (_, _) => RefreshAutoStartItem();
+        contextMenu.Opening += (_, _) =>
+        {
+            RefreshAutoStartItem();
+            RefreshMapWindowItem();
+        };
         contextMenu.Items.Add(_glanceItem);
         contextMenu.Items.Add(_statusItem);
+        contextMenu.Items.Add(_mapWindowItem);
         contextMenu.Items.Add(_mapAppsItem);
         contextMenu.Items.Add(new ToolStripSeparator());
         contextMenu.Items.Add(_captureItem);
@@ -211,6 +231,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         _trayIcon.BalloonTipClosed += (_, _) => _balloonOpensMapping = false;
 
         RegisterCaptureHotkey(announceProblem: true);
+        RegisterMapHotkey(announceProblem: true);
 
         // Status is pulled on the UI thread rather than pushed from the tracker's threads, so nothing
         // here is ever touched cross-thread.
@@ -485,6 +506,120 @@ public sealed class TrayApplicationContext : ApplicationContext
             RefreshStatus();
         };
         _captureForm.Show();
+    }
+
+    // ── This is… (prompt 29) ─────────────────────────────────────────────────
+
+    /// <summary>
+    /// The menu just opened: find the window it was opened over (the newest real window of another process — the tray click's
+    /// own foreground is the taskbar), show "This is…" at once, and let the server's answer turn it into "This is… (Chrome)",
+    /// "Word → Thesis" (greyed) or nothing. A stale answer, from an earlier opening, is dropped.
+    /// </summary>
+    private void RefreshMapWindowItem()
+    {
+        var lookup = ++_menuLookups;
+        _menuWindow = null;
+        _mapWindowItem.Visible = false;
+        if (!_apiClient.HasSession) return;
+
+        var handle = WindowBefore(Native.Win32.GetForegroundWindow());
+        if (_tracker.DescribeForMapping(handle) is not { } window) return;
+        _menuWindow = (handle, window);
+
+        ShowMapItem(MapWindow.Decide(window, null));
+        if (!MapWindow.NeedsLookup(window)) return;
+
+        _ = LookUpForMenuAsync(window, lookup);
+    }
+
+    private async Task LookUpForMenuAsync(WindowInFront window, int lookup)
+    {
+        var answer = await _apiClient.LookUpWindowAsync(window, CancellationToken.None);
+        if (lookup == _menuLookups) ShowMapItem(MapWindow.Decide(window, answer));
+    }
+
+    private void ShowMapItem(MapOffer offer)
+    {
+        var text = MapWindow.TrayItemText(offer);
+        _mapWindowItem.Visible = text is not null;
+        if (text is null) return;
+        _mapWindowItem.Text = text;
+        _mapWindowItem.Enabled = MapWindow.TrayItemEnabled(offer);
+        _mapWindowItem.ShortcutKeyDisplayString = _mapHotkeyState == HotkeyRegistration.Registered ? _config.MapWindowHotkey : null;
+    }
+
+    /// <summary>The hotkey: the window in front is the one meant — or, if it is the tracker's own, the one before it.</summary>
+    private void OpenMapWindowFromHotkey()
+    {
+        var handle = WindowBefore(Native.Win32.GetForegroundWindow());
+        if (_tracker.DescribeForMapping(handle) is { } window) OpenMapWindow(handle, window);
+    }
+
+    /// <summary><paramref name="foreground"/> when it is a real window of another process, else the newest such before it.</summary>
+    private static nint WindowBefore(nint foreground)
+    {
+        var ownPid = Environment.ProcessId;
+        return CaptureFocus.PickReturnTarget(
+            [foreground, .. Native.ForegroundEvents.RecentForeignForegrounds()],
+            h => Native.Win32.GetWindowProcessId(h) != ownPid && Native.Win32.IsRealWindow(h));
+    }
+
+    /// <summary>The picker for <paramref name="window"/>, or the open one brought back: one at a time, like the capture box.</summary>
+    private void OpenMapWindow(nint handle, WindowInFront window)
+    {
+        if (_mapForm is { IsDisposed: false } open)
+        {
+            open.Reactivate();
+            return;
+        }
+
+        if (!_apiClient.HasSession)
+        {
+            _balloonOpensMapping = false;
+            _trayIcon.ShowBalloonTip(5_000, AppName.Short, "Sign in to map windows to activities.", ToolTipIcon.Info);
+            return;
+        }
+
+        _mapForm = new MapWindowForm(window, handle,
+            lookUp: _apiClient.LookUpWindowAsync,
+            loadActivities: _apiClient.FetchActivitiesAsync,
+            map: _apiClient.MapWindowAsync,
+            suggested: SuggestedActivities,
+            onMapped: confirmation =>
+            {
+                // The before-upload filter catches up now, not in 5 min; the next heartbeat's "now" says the same.
+                _tracker.RefreshRulesNow();
+                _balloonOpensMapping = false;
+                _trayIcon.ShowBalloonTip(5_000, "Mapped", confirmation, ToolTipIcon.Info);
+            });
+        _mapForm.FormClosed += (_, _) => _mapForm = null;
+        _mapForm.Show();
+    }
+
+    /// <summary>The picker's first rows: the planned block covering now, today's busiest activities here, the away answers.</summary>
+    private IEnumerable<long> SuggestedActivities()
+    {
+        var planned = StopNote.CurrentBlock(_tracker.GetStatus().LastResolved, DateTime.UtcNow) is { } block ? [block.ActivityId] : Array.Empty<long>();
+        return MapWindow.Suggested(planned, _tracker.GetTodayTop(TopActivityCount).Select(a => a.Key), _config.AwayAnswers.Select(a => a.ActivityId));
+    }
+
+    /// <summary>
+    /// (Re)registers the "This is…" hotkey from the config (empty by default: off). A chord another app — or the capture
+    /// hotkey — holds is said in a balloon, as for the capture hotkey; the tray item works either way.
+    /// </summary>
+    private void RegisterMapHotkey(bool announceProblem)
+    {
+        var chord = HotkeyChord.TryParse(_config.MapWindowHotkey);
+        _mapHotkeyState = string.IsNullOrWhiteSpace(_config.MapWindowHotkey) ? HotkeyRegistration.Off
+            : chord is null ? HotkeyRegistration.Failed
+            : _mapHotkey.Register(chord);
+        Serilog.Log.Information("\"This is…\" hotkey: {State}", _mapHotkeyState);
+
+        if (!announceProblem || _mapHotkeyState is HotkeyRegistration.Off or HotkeyRegistration.Registered) return;
+        _balloonOpensMapping = false;
+        _trayIcon.ShowBalloonTip(10_000, "\"This is…\" hotkey not set",
+            $"{DescribeHotkeyProblem(_mapHotkeyState, _config.MapWindowHotkey)}. Pick another in Settings; \"This is…\" in this menu works meanwhile.",
+            ToolTipIcon.Warning);
     }
 
     /// <summary>
@@ -791,6 +926,7 @@ public sealed class TrayApplicationContext : ApplicationContext
         var previousPollInterval = _config.PollIntervalMs;
         var hadDriftNudges = _config.DriftNudgesEnabled;
         var previousHotkey = _config.CaptureHotkey;
+        var previousMapHotkey = _config.MapWindowHotkey;
 
         using var settingsForm = new SettingsForm(_config, ChimeChoices.Candidates(
                 _tracker.GetTodayTop(SettingsChimeLines), _nudges.GetChimeDistractions(), _config.TimeChimeChoices),
@@ -802,6 +938,8 @@ public sealed class TrayApplicationContext : ApplicationContext
         // A new chord another app holds is said at once, like at start; the tray item keeps saying it.
         if (!string.Equals(previousHotkey, _config.CaptureHotkey, StringComparison.Ordinal))
             RegisterCaptureHotkey(announceProblem: true);
+        if (!string.Equals(previousMapHotkey, _config.MapWindowHotkey, StringComparison.Ordinal))
+            RegisterMapHotkey(announceProblem: true);
 
         // Turned on: ask for the coverage now, and say once what is missing.
         if (_config.DriftNudgesEnabled && !hadDriftNudges)
@@ -908,7 +1046,9 @@ public sealed class TrayApplicationContext : ApplicationContext
     {
         _statusTimer.Stop();
         _captureForm?.ParkAndClose(); // before the tracker goes: a typed thought is parked, not lost to the exit
+        _mapForm?.Close();
         _hotkey.Dispose();
+        _mapHotkey.Dispose();
         _updates.Dispose();
         _tracker.Dispose(); // flushes the minute in progress to the outbox
         _nudges.Dispose();  // after the poll loop, which feeds it; clears its toasts

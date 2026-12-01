@@ -72,5 +72,9 @@
       { "name": "YouTube", "seconds": 900 },
       { "name": "Instagram", "seconds": 300 }
     ]
-  }
+  },
+  "windowRequest": { "processName": "chrome", "productName": "Google Chrome", "windowTitle": "Inbox - Gmail" },
+  "window": { "target": null, "mappedTo": null, "isBrowser": true, "siteName": "Gmail" },
+  "mapWindowRequest": { "processName": "chrome", "windowTitle": "Gmail", "titleMatch": "Contains", "activityId": 21 },
+  "windowMapped": { "ruleId": 5, "mappedTo": "Meetings" }
 }

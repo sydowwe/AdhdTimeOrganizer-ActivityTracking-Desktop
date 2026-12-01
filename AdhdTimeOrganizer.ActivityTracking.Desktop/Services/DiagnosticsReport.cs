@@ -83,6 +83,7 @@ public static class DiagnosticsReport
                         $"by choice {DescribeQuiet(config.NudgesQuietUntilUtc, nowUtc)}");
         text.AppendLine($"Upload notices: {OnOff(config.UploadNoticesEnabled)}");
         text.AppendLine($"Capture hotkey: {(string.IsNullOrWhiteSpace(config.CaptureHotkey) ? "off" : config.CaptureHotkey)}");
+        text.AppendLine($"\"This is…\" hotkey: {(string.IsNullOrWhiteSpace(config.MapWindowHotkey) ? "off" : config.MapWindowHotkey)}");
         text.AppendLine($"Evening review: {OnOff(config.UnmappedReviewEnabled)}");
         text.AppendLine($"Pause reminders: {OnOff(config.PauseRemindersEnabled)}");
         text.AppendLine($"Private windows: {OnOff(config.HidePrivateWindows)}, handled as {config.PrivateWindowHandling}");

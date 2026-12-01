@@ -82,6 +82,7 @@ public sealed class ApiClient(AppConfig config, HttpMessageHandler? handler = nu
     private const string TrackerBreakPath = "/api/tracker/desktop/break";
     private const string TrackerAwayPath = "/api/tracker/desktop/away";
     private const string TrackerActivitiesPath = "/api/tracker/desktop/activities";
+    private const string TrackerWindowPath = "/api/tracker/desktop/window";
     private const string LogoutPath = "/api/auth/tracker/logout";
 
     /// <summary>Shared with the phone, so not under <c>desktop/</c>. Servers from 2026-11-08; an older one answers 404.</summary>
@@ -726,6 +727,82 @@ public sealed class ApiClient(AppConfig config, HttpMessageHandler? handler = nu
     {
         var (status, value) = await GetTrackerJsonAsync<TrackerActivities>(TrackerActivitiesPath, "Activities", ct);
         return new TrackerRead<TrackerActivities>(status, value);
+    }
+
+    /// <summary>
+    /// "This is…" (prompt 29): what the server's matcher resolves the window in front to. A 404 is a server from before the route.
+    /// The title goes in the body and into no log.
+    /// </summary>
+    public async Task<TrackerRead<WindowLookup>> LookUpWindowAsync(WindowInFront window, CancellationToken ct)
+    {
+        if (!HasSession) return new TrackerRead<WindowLookup>(CoverageFetch.Unavailable);
+
+        try
+        {
+            var (response, _) = await SendAuthorizedAsync(() => new HttpRequestMessage(HttpMethod.Post, BuildUri(TrackerWindowPath))
+            {
+                Content = JsonContent.Create(new WindowLookupRequest(window.ProcessName, window.ProductName, window.WindowTitle))
+            }, ct);
+            if (response is null) return new TrackerRead<WindowLookup>(CoverageFetch.Unavailable);
+            using var owned = response;
+
+            if (response.StatusCode == HttpStatusCode.NotFound) return new TrackerRead<WindowLookup>(CoverageFetch.NotSupported);
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                _log.Warning("Window lookup answered {StatusCode}", (int)response.StatusCode);
+                return new TrackerRead<WindowLookup>(CoverageFetch.Unavailable);
+            }
+
+            return new TrackerRead<WindowLookup>(CoverageFetch.Fetched, await response.Content.ReadFromJsonAsync<WindowLookup>(ct));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _log.Warning(ex, "Window lookup failed");
+            return new TrackerRead<WindowLookup>(CoverageFetch.Unavailable);
+        }
+    }
+
+    /// <summary>
+    /// "This is… Thesis": writes the rule. Never throws but for the caller's cancellation; what each answer means is
+    /// <see cref="MapWindow.Classify"/>. Logs the status and the rule id, never the title or the activity's name.
+    /// </summary>
+    public async Task<(MapWindowResult Result, WindowMapped? Mapped)> MapWindowAsync(MapWindowRequest request, CancellationToken ct)
+    {
+        if (!HasSession) return (MapWindowResult.Failed, null);
+
+        try
+        {
+            var (response, _) = await SendAuthorizedAsync(() => new HttpRequestMessage(HttpMethod.Post, BuildUri(TrackerRulesPath))
+            {
+                Content = JsonContent.Create(request)
+            }, ct);
+            if (response is null) return (MapWindowResult.Failed, null);
+            using var owned = response;
+
+            var result = MapWindow.Classify(response.StatusCode);
+            if (result != MapWindowResult.Mapped)
+            {
+                _log.Warning("Mapping the window answered {StatusCode} ({Result})", (int)response.StatusCode, result);
+                return (result, null);
+            }
+
+            var mapped = await response.Content.ReadFromJsonAsync<WindowMapped>(ct);
+            _log.Information("Window mapped by rule {RuleId} ({Shape})", mapped?.RuleId, request.TitleMatch ?? "process");
+            return (MapWindowResult.Mapped, mapped);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _log.Warning(ex, "Mapping the window failed");
+            return (MapWindowResult.Failed, null);
+        }
     }
 
     private async Task<bool> PostBlockAsync(string path, long plannerTaskId, CancellationToken ct)
