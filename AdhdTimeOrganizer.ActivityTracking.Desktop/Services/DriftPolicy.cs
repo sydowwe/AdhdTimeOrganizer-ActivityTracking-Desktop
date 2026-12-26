@@ -6,7 +6,10 @@ namespace AdhdTimeOrganizer.ActivityTracking.Desktop.Services;
 /// What one sent minute says about the plan, read off the heartbeat's answer. The server judges each slice of the
 /// minute (<see cref="ResolvedTime.OnPlan"/>); this only weighs them.
 /// </summary>
-/// <param name="Block">The planned block the minute fell in; the first when two overlap. Null when nothing was planned.</param>
+/// <param name="Block">
+/// The planned block the minute fell in; the first when two overlap, the user's own before a booked appointment. Null when
+/// nothing was planned.
+/// </param>
 /// <param name="OnPlan">
 /// True when at least as much of the minute fit the plan as didn't, false when more went elsewhere, null when none of it
 /// could be judged — unmapped or ignored windows, or nothing planned. Unmapped time never tips it either way.
@@ -24,7 +27,7 @@ public sealed record MinuteVerdict(
 
         return new MinuteVerdict(
             AsUtc(windowStartUtc),
-            response.Planned.FirstOrDefault(),
+            response.Planned.FirstOrDefault(b => !b.IsFixed) ?? response.Planned.FirstOrDefault(),
             onPlan + offPlanSeconds == 0 ? null : onPlan >= offPlanSeconds,
             offPlan.MaxBy(r => r.ActiveSeconds)?.Name,
             response.Resolution);
@@ -85,6 +88,10 @@ public sealed record DriftSettings(bool Enabled, TimeSpan After)
 /// <b>"Not this one" on the start ramp</b> (<see cref="QuietBlock"/>) ends it for that block too: the user said they are
 /// not doing it, and "you slid off it" would be a reproach for a decision.
 /// </para>
+/// <para>
+/// <b>A booked appointment</b> (<see cref="PlannedBlock.IsFixed"/>) is not watched: only its own reminder speaks about it. The
+/// user's own block beside one still is.
+/// </para>
 /// </remarks>
 public sealed class DriftPolicy
 {
@@ -139,9 +146,10 @@ public sealed class DriftPolicy
         if (_lastMinuteUtc is { } last && minute.WindowStartUtc <= last) return;
         _lastMinuteUtc = minute.WindowStartUtc;
 
-        if (minute.Block?.PlannerTaskId != _block?.PlannerTaskId)
+        var block = minute.Block is { IsFixed: false } own ? own : null;
+        if (block?.PlannerTaskId != _block?.PlannerTaskId)
             StartBlock();
-        _block = minute.Block; // a block moved or extended keeps its id; take its latest end
+        _block = block; // a block moved or extended keeps its id; take its latest end
         if (_block is null) return;
 
         switch (minute.OnPlan)

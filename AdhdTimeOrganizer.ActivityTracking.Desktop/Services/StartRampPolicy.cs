@@ -68,7 +68,8 @@ public sealed record StartRampState(
 /// </para>
 /// <para>
 /// <b>Which blocks</b> — <see cref="RampBlocks"/>, from the planner's importance; All but Optional by default. A block left
-/// out isn't settled, so changing the setting mid-block takes effect.
+/// out isn't settled, so changing the setting mid-block takes effect. Never a booked appointment (<see cref="PlannedBlock.IsFixed"/>),
+/// whatever the choice: "Dentist starts now. Start the timer?" asks for nothing anyone can do.
 /// </para>
 /// <para>
 /// <b>Skipped</b> when the block is already under way: started in the planner (the web app's timer marks it), or the
@@ -183,7 +184,7 @@ public sealed class StartRampPolicy
         foreach (var block in Started(plan, nowUtc))
         {
             var id = block.PlannerTaskId;
-            if (!settings.Admits(block) || _settled.ContainsKey(id)) continue;
+            if (block.IsFixed || !settings.Admits(block) || _settled.ContainsKey(id)) continue;
 
             var isAgain = _again?.Id == id;
             if (isAgain && nowUtc < _again!.Value.AtUtc) continue;

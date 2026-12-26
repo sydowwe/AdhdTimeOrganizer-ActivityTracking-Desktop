@@ -54,7 +54,7 @@ Moved out of `CLAUDE.md`, whose index says which file holds a section named here
     next point. Never derive it from the port.
 - **The heartbeat answers with what the minute resolved to** (servers from 2026-10-18; `Models/ServerResolution.cs`):
   the minute's active seconds by target, each with the server's `onPlan` verdict, and the planner blocks covering
-  it (with `inProgress`); from 2026-10-19 also the next block today (`next`) and whether a timer runs (`timerRunning`).
+  it (with `inProgress`, and since 2026-12-26 `isFixed`: a booked appointment); from 2026-10-19 also the next block today (`next`) and whether a timer runs (`timerRunning`).
   The tray's "now", the drift nudge and the start ramp read it, and nothing else may decide any of them. An older server answers a bare
   count: `ApiClient.ReadHeartbeatResponse` reads that (or anything unreadable) as "no answer" — the window is still
   sent, only the glance and the nudge go without. `target` stays a string so a target the server adds later can't fail

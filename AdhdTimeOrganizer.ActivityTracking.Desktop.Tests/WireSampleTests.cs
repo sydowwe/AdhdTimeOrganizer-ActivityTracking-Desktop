@@ -47,7 +47,7 @@ public class WireSampleTests
         Assert.Equal(new DateTime(2026, 10, 18, 9, 30, 0, DateTimeKind.Utc), block.EndsAtUtc);
         Assert.Equal(DateTimeKind.Utc, block.EndsAtUtc.Kind);
         Assert.True(block.InProgress);
-        Assert.Equal((false, true), (block.IsOptional, block.IsCritical));
+        Assert.Equal((false, true, false), (block.IsOptional, block.IsCritical, block.IsFixed));
         // Prompt 27: where the user stopped last time — misread, the ramp and the tray never say it.
         Assert.Equal("section 3.2", block.LastStopNote);
 
@@ -61,7 +61,8 @@ public class WireSampleTests
         Assert.NotNull(next);
         Assert.Equal((8L, 15L, "Email", false), (next.PlannerTaskId, next.ActivityId, next.ActivityName, next.InProgress));
         Assert.Equal(new DateTime(2026, 10, 18, 9, 30, 0, DateTimeKind.Utc), next.StartsAtUtc);
-        Assert.Equal((true, false), (next.IsOptional, next.IsCritical));
+        // Misread, the ramp asks to start the dentist's.
+        Assert.Equal((true, false, true), (next.IsOptional, next.IsCritical, next.IsFixed));
         Assert.Null(next.LastStopNote);
         Assert.False(response.TimerRunning);
     }

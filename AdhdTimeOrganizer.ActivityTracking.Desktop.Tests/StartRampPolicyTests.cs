@@ -141,6 +141,33 @@ public class StartRampPolicyTests
         Assert.Equal(TimeSpan.FromMinutes(1), run.Poll(Eleven.AddMinutes(1))!.StartRamp!.LateBy);
     }
 
+    /// <summary>"Dentist starts now. Start the timer?" asks for nothing anyone can do: not at its start, and not late.</summary>
+    [Theory]
+    [InlineData(RampBlocks.All)]
+    [InlineData(RampBlocks.NotOptional)]
+    [InlineData(RampBlocks.Critical)]
+    public void ABookedAppointment_IsNeverOffered_WhateverTheChoice(RampBlocks blocks)
+    {
+        var dentist = Thesis with { IsFixed = true, IsCritical = true };
+        var run = new Run { Settings = new StartRampSettings(Enabled: true, blocks) };
+
+        run.Answer(Eleven.AddMinutes(-1), next: dentist);
+        Assert.Null(run.Poll(Eleven));
+
+        run.Answer(Eleven.AddMinutes(9), covering: [dentist]);
+        Assert.Null(run.Poll(Eleven.AddMinutes(10)));
+    }
+
+    [Fact]
+    public void TheUsersOwnBlock_BesideAnAppointment_IsStillOffered()
+    {
+        var dentist = Block(2, Eleven.AddMinutes(-30), 60, "Dentist") with { IsFixed = true };
+        var run = new Run();
+        run.Answer(Eleven.AddMinutes(-1), covering: [dentist], next: Thesis);
+
+        Assert.Equal("Thesis", run.Poll(Eleven)!.StartRamp!.PlannedName);
+    }
+
     // ---- when it doesn't --------------------------------------------------
 
     [Fact]

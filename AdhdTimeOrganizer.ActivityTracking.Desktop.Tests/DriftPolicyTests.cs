@@ -231,6 +231,22 @@ public class DriftPolicyTests
         Assert.True(run.Policy.TakeWithdrawn());
     }
 
+    /// <summary>A booked appointment is not watched, and its minutes don't count towards the user's own block after it.</summary>
+    [Fact]
+    public void ABookedAppointment_GetsNoDriftNudge_TheBlockAfterItDoes()
+    {
+        var run = new Run { Block = Block(2, "Dentist") with { IsFixed = true } };
+        run.Minutes(30, onPlan: false, "YouTube");
+        Assert.Empty(run.Shown);
+
+        run.Block = Thesis;
+        run.Minutes(9, onPlan: false, "YouTube");
+        Assert.Empty(run.Shown);
+
+        run.Minutes(1, onPlan: false, "YouTube");
+        Assert.Equal("Thesis", Assert.Single(run.Shown).Drift!.PlannedName);
+    }
+
     [Fact]
     public void NamesWhereMostOfTheOffPlanTimeWent()
     {
@@ -282,6 +298,17 @@ public class DriftPolicyTests
         Assert.False(MinuteVerdict.From(at, Response(Slice(10, true, "Thesis"), Slice(30, false, "YouTube"))).OnPlan);
         Assert.Null(MinuteVerdict.From(at, Response(Slice(60, null))).OnPlan);
         Assert.Null(MinuteVerdict.From(at, new HeartbeatResponse()).OnPlan);
+    }
+
+    /// <summary>An appointment that started first must not hide the user's own block beside it; alone, it is still the minute's block.</summary>
+    [Fact]
+    public void Verdict_TakesTheUsersOwnBlock_BeforeAnAppointment()
+    {
+        var at = new DateTime(2026, 10, 18, 9, 0, 0, DateTimeKind.Utc);
+        var dentist = Block(2, "Dentist") with { IsFixed = true };
+
+        Assert.Equal(Thesis, MinuteVerdict.From(at, new HeartbeatResponse { Planned = [dentist, Thesis] }).Block);
+        Assert.Equal(dentist, MinuteVerdict.From(at, new HeartbeatResponse { Planned = [dentist] }).Block);
     }
 
     // ---- helpers ---------------------------------------------------------

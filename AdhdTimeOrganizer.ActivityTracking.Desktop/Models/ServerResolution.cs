@@ -108,6 +108,13 @@ public sealed record PlannedBlock
     /// </summary>
     [JsonPropertyName("lastStopNote")]
     public string? LastStopNote { get; init; }
+
+    /// <summary>
+    /// A booked appointment (Health's, or a Life admin paperwork's): it takes the time, but only its own reminder speaks about
+    /// it. The start ramp doesn't offer it and the drift nudge doesn't watch it. False from an older server.
+    /// </summary>
+    [JsonPropertyName("isFixed")]
+    public bool IsFixed { get; init; }
 }
 
 /// <summary>

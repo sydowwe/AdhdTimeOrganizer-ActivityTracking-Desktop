@@ -7,7 +7,9 @@ Moved out of `CLAUDE.md`, whose index says which file holds a section named here
   Unmapped and ignored minutes neither count nor reset — never treat "unmapped" as off-plan. A minute older than 3
   minutes when sent (an outbox backlog) is skipped: it says nothing about now. Toast ids are counted per policy, so a
   toast carries its `kind` and `NudgeService` routes a press by kind first; "Turn off" switches off only the kind it
-  was pressed on. "Switch plan" opens `WebAppUrl` + `/day-planner` — `WebAppUrl` is its own setting because in
+  was pressed on. A booked appointment (`isFixed`, since 2026-12-26: Health's, or a Life admin paperwork's) is not watched; the
+  user's own block beside one is. The time chime still leaves an appointment to this nudge, so it stays silent there while
+  drift nudges are on. "Switch plan" opens `WebAppUrl` + `/day-planner` — `WebAppUrl` is its own setting because in
   development the web app is not on the API's origin.
 - The drift policy's state is saved to `drift.json` after each minute and each answer, so a restart mid-block neither
   repeats the block's nudge nor loses the streak or a snooze. The hyperfocus policy keeps no such file.
@@ -21,7 +23,8 @@ Moved out of `CLAUDE.md`, whose index says which file holds a section named here
   - **Which blocks.** `StartRampBlocks`, a Settings choice: Every block / All but Optional (default) / Critical only, from
     the heartbeat's `isOptional` / `isCritical` (server-computed, the phone's rule and default, since 2026-11-08). A block left
     out isn't settled, so widening the choice mid-block asks about it. A server without the flags reads every block as
-    neither, so "Critical only" stays quiet against it.
+    neither, so "Critical only" stays quiet against it. **Never a booked appointment** (`isFixed`, the phone's rule, owner
+    2026-12-26), whatever the choice: only its own reminder speaks about it.
   - **Late.** "Started 20 min ago", but only while ≥ 10 min are left; a block nearly over is settled without a word.
   - **Skipped** when the block is `inProgress` or the minute was on plan. **Held** while a countdown, pomodoro or
     stopwatch runs (`timerRunning`; a paused one has no alarm rows, so the server can't see it), under the quiet conditions,
